@@ -154,17 +154,48 @@ class AdbBackend(private val ctx: Context) : ShellExecutor, PrivilegedAccess, De
 
     override fun exec(command: String): ShellResult {
         if (state() == AccessState.NEEDS_PERMISSION) return ShellResult.noAccess()
-        if (session?.isConnected != true && connect().isFailure) return ShellResult.noAccess()
-        return try {
-            // El protocolo "shell:" no devuelve código de salida: lo añadimos nosotros al final.
-            val stream = session().openStream("shell:($command) 2>&1; echo $RC_MARK\$?")
-            val raw = stream.openInputStream().bufferedReader().use { it.readText() }
-            runCatching { stream.close() }
-            parse(raw)
-        } catch (e: Throwable) {
-            runCatching { session?.disconnect() }
-            notifyChange()
-            ShellResult(-1, "", e.message ?: "error")
+        var failure: Throwable? = null
+        // Si la conexión se cayó, se reconecta y se reintenta una vez de forma transparente.
+        repeat(EXEC_ATTEMPTS) {
+            if (session?.isConnected != true && connect().isFailure) return ShellResult.noAccess()
+            try {
+                return runShell(command)
+            } catch (e: Throwable) {
+                failure = e
+                resetSession()
+                notifyChange()
+            }
+        }
+        val reason = "El comando falló: ${describe(failure)}"
+        lastErr = reason
+        return ShellResult(-1, "", reason)
+    }
+
+    /** Ejecuta un comando con tiempo máximo: un comando colgado no debe bloquear toda la app. */
+    private fun runShell(command: String): ShellResult {
+        val s = session()
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            val future = pool.submit(
+                Callable {
+                    // El protocolo "shell:" no devuelve código de salida: lo añadimos nosotros al final.
+                    val stream = s.openStream("shell:($command) 2>&1; echo $RC_MARK\$?")
+                    val text = stream.openInputStream().bufferedReader().use { it.readText() }
+                    runCatching { stream.close() }
+                    text
+                },
+            )
+            val raw = try {
+                future.get(EXEC_TIMEOUT_S, TimeUnit.SECONDS)
+            } catch (e: TimeoutException) {
+                future.cancel(true)
+                throw AdbFailure("tiempo agotado ejecutando el comando")
+            } catch (e: ExecutionException) {
+                throw e.cause ?: e
+            }
+            return parse(raw)
+        } finally {
+            pool.shutdownNow()
         }
     }
 
@@ -224,6 +255,8 @@ class AdbBackend(private val ctx: Context) : ShellExecutor, PrivilegedAccess, De
         const val PAIR_SCAN_MS = 8_000L
         const val CONNECT_SCAN_MS = 6_000L
         const val CONNECT_TIMEOUT_S = 10L
+        const val EXEC_TIMEOUT_S = 20L
+        const val EXEC_ATTEMPTS = 2
         const val POST_PAIR_MS = 800L
     }
 }

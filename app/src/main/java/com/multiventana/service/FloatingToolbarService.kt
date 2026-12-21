@@ -1,5 +1,6 @@
 package com.multiventana.service
 
+import android.animation.ValueAnimator
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -21,6 +22,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import android.widget.Toast
 import com.multiventana.R
@@ -63,6 +65,8 @@ class FloatingToolbarService : Service() {
     private var catalog: Catalog? = null
     private var refreshing = false
     private var runningNow: Set<String> = emptySet()
+    private var bubbleVertical = true
+    private var snapAnimator: ValueAnimator? = null
 
     private val poll = object : Runnable {
         override fun run() {
@@ -93,6 +97,7 @@ class FloatingToolbarService : Service() {
     override fun onDestroy() {
         running = false
         handler.removeCallbacksAndMessages(null)
+        snapAnimator?.cancel()
         if (attached) runCatching { wm.removeView(row) }
         attached = false
         super.onDestroy()
@@ -106,6 +111,7 @@ class FloatingToolbarService : Service() {
         val panelHeight = minOf(dp(PANEL_HEIGHT_DP), (area.height * MAX_PANEL_FRACTION).toInt())
 
         bubble = buildBubble()
+        applyBubbleShape()
         sidebar = SideBarView(
             this,
             container.iconLoader,
@@ -131,9 +137,15 @@ class FloatingToolbarService : Service() {
     private fun buildBubble(): View {
         val pill = View(this)
         pill.background = shape(0xE63B4252.toInt(), dp(10).toFloat(), 0x66FFFFFF, dp(1))
-        pill.layoutParams = LinearLayout.LayoutParams(dp(22), dp(58))
         pill.setOnTouchListener(DragListener({ true }) { setMode(Mode.BAR) })
         return pill
+    }
+
+    /** Vertical si está pegada a un lado (izquierda/derecha); horizontal si está arriba o abajo. */
+    private fun applyBubbleShape() {
+        val long = dp(BUBBLE_LONG_DP)
+        val short = dp(BUBBLE_SHORT_DP)
+        bubble.layoutParams = if (bubbleVertical) LinearLayout.LayoutParams(short, long) else LinearLayout.LayoutParams(long, short)
     }
 
     private fun attachOverlay() {
@@ -142,7 +154,7 @@ class FloatingToolbarService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         )
         params.gravity = Gravity.TOP or Gravity.START
@@ -151,6 +163,7 @@ class FloatingToolbarService : Service() {
         render()
         wm.addView(row, params)
         attached = true
+        row.post { snapToEdge() }
     }
 
     /** Pone en la ventana lo que toca según el modo actual. */
@@ -175,8 +188,7 @@ class FloatingToolbarService : Service() {
             }
         }
         // El buscador necesita foco para el teclado; el resto del tiempo no debe robárselo a las apps.
-        val base = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-        params.flags = if (mode == Mode.PANEL) base else base or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        params.flags = if (mode == Mode.PANEL) BASE_FLAGS else BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         row.post { keepOnScreen() }
     }
 
@@ -188,8 +200,8 @@ class FloatingToolbarService : Service() {
     private fun keepOnScreen() {
         if (!attached) return
         val bounds = container.screen.usableBounds()
-        params.x = params.x.coerceIn(0, (bounds.right - row.width).coerceAtLeast(0))
-        params.y = params.y.coerceIn(0, (bounds.bottom - row.height).coerceAtLeast(0))
+        params.x = params.x.coerceIn(bounds.left, (bounds.right - row.width).coerceAtLeast(bounds.left))
+        params.y = params.y.coerceIn(bounds.top, (bounds.bottom - row.height).coerceAtLeast(bounds.top))
         wm.updateViewLayout(row, params)
     }
 
@@ -205,15 +217,71 @@ class FloatingToolbarService : Service() {
             params.y = restoreY
             panel.reset()
         }
+        if (next != Mode.COLLAPSED) snapAnimator?.cancel()
         mode = next
         if (next == Mode.COLLAPSED) {
             handler.removeCallbacks(poll)
         } else if (next == Mode.BAR) {
             sidebar.setFavorites(container.favorites.all())
+            if (catalog?.apps.isNullOrEmpty()) loadCatalog()
             handler.removeCallbacks(poll)
             handler.post(poll)
         }
         render()
+        if (next == Mode.COLLAPSED) row.post { snapToEdge() }
+    }
+
+    /**
+     * Imán: la burbuja se pega al borde más cercano de la pantalla y se queda ahí
+     * hasta que el usuario la arrastra; al soltarla vuelve a pegarse.
+     */
+    private fun snapToEdge() {
+        if (!attached || mode != Mode.COLLAPSED) return
+        val a = container.screen.usableBounds()
+        val currentW = if (bubbleVertical) dp(BUBBLE_SHORT_DP) else dp(BUBBLE_LONG_DP)
+        val currentH = if (bubbleVertical) dp(BUBBLE_LONG_DP) else dp(BUBBLE_SHORT_DP)
+        val cx = params.x + currentW / 2
+        val cy = params.y + currentH / 2
+        val toLeft = cx - a.left
+        val toRight = a.right - cx
+        val toTop = cy - a.top
+        val toBottom = a.bottom - cy
+        val nearest = minOf(minOf(toLeft, toRight), minOf(toTop, toBottom))
+
+        bubbleVertical = nearest == toLeft || nearest == toRight
+        applyBubbleShape()
+        val w = if (bubbleVertical) dp(BUBBLE_SHORT_DP) else dp(BUBBLE_LONG_DP)
+        val h = if (bubbleVertical) dp(BUBBLE_LONG_DP) else dp(BUBBLE_SHORT_DP)
+        val maxX = (a.right - w).coerceAtLeast(a.left)
+        val maxY = (a.bottom - h).coerceAtLeast(a.top)
+        when (nearest) {
+            toLeft -> moveTo(a.left, params.y.coerceIn(a.top, maxY))
+            toRight -> moveTo(maxX, params.y.coerceIn(a.top, maxY))
+            toTop -> moveTo(params.x.coerceIn(a.left, maxX), a.top)
+            else -> moveTo(params.x.coerceIn(a.left, maxX), maxY)
+        }
+    }
+
+    private fun moveTo(x: Int, y: Int) {
+        snapAnimator?.cancel()
+        val fromX = params.x
+        val fromY = params.y
+        getSharedPreferences(POS_PREFS, MODE_PRIVATE).edit().putInt(KEY_X, x).putInt(KEY_Y, y).apply()
+        if (fromX == x && fromY == y) {
+            if (attached) wm.updateViewLayout(row, params)
+            return
+        }
+        val animator = ValueAnimator.ofFloat(0f, 1f)
+        animator.duration = SNAP_MS
+        animator.interpolator = DecelerateInterpolator()
+        animator.addUpdateListener {
+            val t = it.animatedValue as Float
+            params.x = fromX + ((x - fromX) * t).toInt()
+            params.y = fromY + ((y - fromY) * t).toInt()
+            if (attached) wm.updateViewLayout(row, params)
+        }
+        snapAnimator = animator
+        animator.start()
     }
 
     private fun onHandleTap() = setMode(if (mode == Mode.PANEL) Mode.BAR else Mode.COLLAPSED)
@@ -263,6 +331,7 @@ class FloatingToolbarService : Service() {
         }) { result ->
             result.onSuccess {
                 catalog = it
+                if (it.apps.isEmpty()) Toast.makeText(this, R.string.apps_hidden_hint, Toast.LENGTH_LONG).show()
                 panel.setApps(it.apps)
                 refreshRunning()
             }
@@ -309,6 +378,7 @@ class FloatingToolbarService : Service() {
         override fun onTouch(v: View, e: MotionEvent): Boolean {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    snapAnimator?.cancel()
                     startX = params.x
                     startY = params.y
                     downX = e.rawX
@@ -325,7 +395,11 @@ class FloatingToolbarService : Service() {
                         wm.updateViewLayout(row, params)
                     }
                 }
-                MotionEvent.ACTION_UP -> if (moved) savePosition() else onTap()
+                MotionEvent.ACTION_UP -> if (moved) {
+                    if (mode == Mode.COLLAPSED) snapToEdge() else savePosition()
+                } else {
+                    onTap()
+                }
             }
             return true
         }
@@ -371,6 +445,11 @@ class FloatingToolbarService : Service() {
         private const val POS_PREFS = "bar"
         private const val KEY_X = "x"
         private const val KEY_Y = "y"
+        private const val BUBBLE_LONG_DP = 58
+        private const val BUBBLE_SHORT_DP = 24
+        private const val SNAP_MS = 160L
+        private const val BASE_FLAGS =
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         private const val SIDEBAR_WIDTH_DP = 58
         private const val PANEL_WIDTH_DP = 284
         private const val PANEL_HEIGHT_DP = 430

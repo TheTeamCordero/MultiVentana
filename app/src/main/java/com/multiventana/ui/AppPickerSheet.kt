@@ -69,6 +69,7 @@ class AppPickerSheet(
         c.runner.run({ c.apps.launchableApps() }) { r ->
             all = r.getOrDefault(emptyList())
             adapter.items = all
+            if (all.isEmpty()) Toast.makeText(activity, R.string.apps_hidden_hint, Toast.LENGTH_LONG).show()
         }
     }
 

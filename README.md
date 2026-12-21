@@ -4,7 +4,7 @@ Ventanas flotantes, pantalla dividida y varias apps a la vez en Android, control
 
 ## Funciones
 
-- **Burbuja flotante** pequeña y arrastrable: déjala donde quieras, recuerda su posición.
+- **Burbuja flotante** pequeña y arrastrable: se pega como un imán al borde más cercano y se queda ahí hasta que la arrastras; recuerda su posición.
 - **Barra lateral**: arriba las apps que estás usando, una línea y debajo tus favoritas; un toque abre cada app como ventana flotante (o la trae al frente si ya está abierta).
 - **Rectángulo de apps** («…»): buscador y todas las apps del teléfono, con los controles de la ventana actual (pantalla completa, dividida, flotante, cerrar).
 - **Espacios de trabajo**: guarda y abre varias apps repartidas en pantalla dividida, cuadrícula o ventanas flotantes.
@@ -54,7 +54,7 @@ Al «subir archivos» GitHub **no borra** los que ya no existen. Si tienes resto
 
 ## Seguridad
 
-- Sin permisos peligrosos: nada de `QUERY_ALL_PACKAGES`, almacenamiento ni ubicación. `INTERNET` solo se usa contra `127.0.0.1`.
+- Permisos mínimos: ver la lista de apps (`QUERY_ALL_PACKAGES` y, en Xiaomi, «Lista de apps instaladas»), superponerse a otras apps y notificaciones. Nada de almacenamiento ni ubicación. `INTERNET` solo se usa contra `127.0.0.1`.
 - Copias de seguridad y tráfico sin cifrar desactivados (`allowBackup=false`, `usesCleartextTraffic=false`).
 - Servicios y actividad del selector **no exportados**: otras apps no pueden invocarlos.
 - Todos los comandos de shell se construyen con valores internos y entrecomillados (sin entradas del usuario).

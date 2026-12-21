@@ -19,6 +19,7 @@ import android.content.res.ColorStateList
 import com.multiventana.R
 import com.multiventana.di.App
 import com.multiventana.di.AppContainer
+import com.multiventana.domain.model.AppError
 import com.multiventana.domain.model.LayoutSpec
 import com.multiventana.domain.model.LayoutType
 import com.multiventana.domain.model.SplitOrientation
@@ -167,12 +168,16 @@ class HomeScreen(private val activity: Activity, private val c: AppContainer) : 
 
     private fun runDiagnosis() {
         java.io.File(activity.filesDir, App.CRASH_FILE).delete()
-        if (c.access.state() != AccessState.READY) {
+        if (c.access.state() == AccessState.NEEDS_PERMISSION) {
             Toast.makeText(activity, R.string.err_no_access, Toast.LENGTH_LONG).show()
             return
         }
         diagText.setText(R.string.diag_running)
-        c.runner.run({ c.inspector.inspect().getOrThrow() }) { r ->
+        c.runner.run({
+            // Si la conexión aún no estaba lista (justo al abrir la app), se intenta primero.
+            if (c.access.state() != AccessState.READY) c.access.connect().getOrThrow()
+            c.inspector.inspect().getOrThrow()
+        }) { r ->
             r.onSuccess { ins ->
                 val rep = ins.report
                 lastRaw = ins.raw
@@ -188,7 +193,14 @@ class HomeScreen(private val activity: Activity, private val c: AppContainer) : 
                 }
                 diagText.text = activity.getString(R.string.diag_result, rep.model, rep.android, activity.getString(message))
             }
-            r.onFailure { diagText.text = it.toMessage(activity) }
+            r.onFailure {
+                val detail = c.access.lastError() ?: (it as? AppError.Shell)?.detail ?: it.message ?: "?"
+                lastRaw = "Fallo del análisis: ${it.javaClass.simpleName}\nMotivo: $detail\nEstado: ${c.access.state()}"
+                diagText.text = activity.getString(R.string.diag_failed)
+                diagRaw.text = lastRaw
+                diagRaw.visibility = View.VISIBLE
+                diagCopy.visibility = View.VISIBLE
+            }
         }
     }
 

@@ -39,7 +39,7 @@ class MainActivity : Activity() {
         screens = listOf(HomeScreen(this, container), SpacesScreen(this, container), SettingsScreen(this, container))
         setContentView(build())
         select(0)
-        askNotificationPermission()
+        askPermissions()
     }
 
     override fun onStart() {
@@ -106,12 +106,20 @@ class MainActivity : Activity() {
         screens[index].onShow()
     }
 
-    private fun askNotificationPermission() {
+    /** Pide de una vez los permisos de ejecución que la app necesita (cada uno solo si hace falta). */
+    private fun askPermissions() {
+        val missing = ArrayList<String>()
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+            missing += Manifest.permission.POST_NOTIFICATIONS
         }
+        // Solo existe en Xiaomi/HyperOS/MIUI; en otros teléfonos se ignora.
+        val knownHere = runCatching { packageManager.getPermissionInfo(GET_INSTALLED_APPS, 0) }.isSuccess
+        if (knownHere && checkSelfPermission(GET_INSTALLED_APPS) != PackageManager.PERMISSION_GRANTED) {
+            missing += GET_INSTALLED_APPS
+        }
+        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), REQUEST_PERMISSIONS)
     }
 
     private inner class Tab(iconRes: Int, titleRes: Int, onClick: () -> Unit) {
@@ -131,5 +139,10 @@ class MainActivity : Activity() {
             img.imageTintList = android.content.res.ColorStateList.valueOf(color)
             text.setTextColor(color)
         }
+    }
+
+    private companion object {
+        const val GET_INSTALLED_APPS = "com.android.permission.GET_INSTALLED_APPS"
+        const val REQUEST_PERMISSIONS = 1
     }
 }

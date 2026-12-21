@@ -20,7 +20,7 @@ android {
         targetSdk = 34
         // En GitHub Actions cada ejecución sube el número de versión (permite actualizar encima).
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = System.getenv("MV_VERSION")?.takeIf { it.isNotBlank() } ?: "1.0.5"
+        versionName = System.getenv("MV_VERSION")?.takeIf { it.isNotBlank() } ?: "1.0.6"
         // Solo ARM (todos los móviles actuales): APK mucho más pequeño.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }

@@ -29,6 +29,8 @@ class ShellDeviceInspector(private val shell: ShellExecutor) : DeviceInspector {
     override fun inspect(): Result<Inspection> = runCatching {
         val r = shell.exec(SCRIPT)
         if (r.exitCode == ShellResult.NO_ACCESS) throw AppError.NoAccess
+        // Un informe vacío no sirve: mejor un error con el motivo que unos «?» sin explicación.
+        if (r.out.isBlank()) throw AppError.Shell(r.err.ifBlank { "el sistema no respondió" })
         Inspection(DeviceReportParser.parse(r.out), r.out.trim())
     }
 
@@ -37,6 +39,7 @@ class ShellDeviceInspector(private val shell: ShellExecutor) : DeviceInspector {
             "echo model=\$(getprop ro.product.manufacturer) \$(getprop ro.product.model)",
             "echo android=\$(getprop ro.build.version.release)",
             "echo sdk=\$(getprop ro.build.version.sdk)",
+            "echo shell_user=\$(id -un)",
             "echo lowram=\$(getprop ro.config.low_ram)",
             "echo hyperos=\$(getprop ro.mi.os.version.name)\$(getprop ro.miui.ui.version.name)",
             "echo -- funciones",

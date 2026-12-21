@@ -119,6 +119,8 @@
     <string name="pair_hint">Código de 6 dígitos</string>
     <string name="pair_working">Vinculando…</string>
     <string name="pair_ok">Vinculado y conectado ✓. Vuelve a MultiVentana.</string>
+    <string name="apps_hidden_hint">No puedo ver tus apps. Abre Ajustes → Apps → MultiVentana → Permisos y permite «Lista de apps instaladas».</string>
+    <string name="diag_failed">No se pudo completar el análisis. Toca «Copiar informe» y envíamelo.</string>
     <string name="pair_fail_fmt">No se pudo vincular: %1$s</string>
     <string name="pair_ok_idle">Vinculado ✓ pero sin conexión todavía: %1$s. Vuelve a MultiVentana y toca «Conectar».</string>
     <string name="connect_fail_fmt">No se pudo conectar: %1$s</string>

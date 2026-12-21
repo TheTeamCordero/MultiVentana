@@ -10,7 +10,11 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
-    <!-- Listar apps lanzables sin el permiso QUERY_ALL_PACKAGES -->
+    <!-- Ver la lista de apps instaladas (para mostrar tus apps en la barra y elegir favoritas).
+         GET_INSTALLED_APPS es el permiso extra que exigen Xiaomi/HyperOS. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="com.android.permission.GET_INSTALLED_APPS" />
+
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
