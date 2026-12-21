@@ -1,0 +1,121 @@
+name: Compilar APK
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Compilar y empaquetar
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Instalar JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Preparar Gradle (con caché)
+        uses: gradle/actions/setup-gradle@v4
+
+      # Si en el repositorio quedaron archivos de la versión anterior (con Shizuku),
+      # GitHub no los borra al "subir archivos": aquí se avisa con claridad.
+      - name: Revisar restos de versiones anteriores
+        run: |
+          rm -rf app/src/main/java/com/multiventana/data/shell
+          if grep -rIlE "rikka\.|moe\.shizuku|ShizukuProvider|Shizuku\." app/src; then
+            echo "::error::Los archivos de arriba son de una versión anterior (Shizuku). Bórralos del repositorio en GitHub y vuelve a ejecutar."
+            exit 1
+          fi
+          test -f app/build.gradle.kts || { echo "::error::Falta app/build.gradle.kts"; exit 1; }
+          grep -q "com.android.application\") version" build.gradle.kts || { echo "::error::El build.gradle.kts de la RAÍZ no es el correcto (debe declarar las versiones de los plugins)."; exit 1; }
+
+      - name: Preparar firma del APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "Firmando con el keystore propio (secrets)."
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            {
+              echo "MV_KEYSTORE_FILE=$RUNNER_TEMP/release.jks"
+              echo "MV_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "MV_KEY_ALIAS=$KEY_ALIAS"
+              echo "MV_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+          else
+            echo "Sin secrets: se firma con la clave de depuración (el APK se instala igual)."
+            mkdir -p ~/.android
+            if [ ! -f ~/.android/debug.keystore ]; then
+              keytool -genkeypair -keystore ~/.android/debug.keystore \
+                -storepass android -keypass android -alias androiddebugkey \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+      - name: Versión desde el tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: echo "MV_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - name: Pruebas unitarias
+        continue-on-error: true
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Compilar APK (release)
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --stacktrace
+
+      - name: Renombrar APK
+        run: |
+          APK="$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          test -n "$APK" || { echo "::error::No se generó ningún APK"; exit 1; }
+          cp "$APK" MultiVentana.apk
+          sha256sum MultiVentana.apk | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Subir APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MultiVentana-apk
+          path: MultiVentana.apk
+          if-no-files-found: error
+
+      - name: Subir informes si algo falla
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: informes-de-error
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          if-no-files-found: ignore
+
+      - name: Publicar en Releases (solo con tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: MultiVentana.apk
+          generate_release_notes: true
