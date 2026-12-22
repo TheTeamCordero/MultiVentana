@@ -10,6 +10,8 @@ Ventanas flotantes, pantalla dividida y varias apps a la vez en Android, control
 - **Espacios de trabajo**: guarda y abre varias apps repartidas en pantalla dividida, cuadrícula o ventanas flotantes.
 - **Diagnóstico del teléfono**: dice si el sistema permite ventanas libres o si el fabricante las bloquea.
 - Si la app se cierra sola, la pantalla Inicio enseña el motivo para poder copiarlo.
+- **Conexión robusta**: busca el puerto de la depuración inalámbrica por varias vías y, si no lo encuentra, te deja escribirlo a mano.
+- **Modo seguro**: lista permitida de comandos, confirmación antes de cambiar ajustes del sistema y botón «Deshacer cambios» que restaura los valores originales.
 
 ## Cómo obtiene los permisos
 
