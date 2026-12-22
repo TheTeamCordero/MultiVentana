@@ -48,6 +48,7 @@ class AppContainer(private val ctx: Context) {
     val windows: WindowController by lazy { AdbWindowController(backend) }
     val unlocker: SystemUnlocker by lazy { ShellSystemUnlocker(backend) }
     val inspector: DeviceInspector by lazy { ShellDeviceInspector(backend) }
+    val keepAlive by lazy { com.multiventana.data.system.KeepAlive(backend, ctx.packageName) }
     val iconLoader by lazy { IconLoader(ctx.packageManager, ctx.resources.displayMetrics.density) }
 
     private val layouts by lazy { LayoutFactory() }

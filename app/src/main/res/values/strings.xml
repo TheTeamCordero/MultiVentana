@@ -110,6 +110,8 @@
     <string name="step_overlay_d">Necesario para la barra flotante.</string>
     <string name="step_pair_t">Vincular la depuración inalámbrica</string>
     <string name="step_pair_d">Conéctate a una red Wi-Fi y toca el botón. En Opciones de desarrollador activa «Depuración inalámbrica», toca «Vincular dispositivo con código» y escribe el código en la notificación de MultiVentana.</string>
+    <string name="step_battery_t">Batería sin restricciones</string>
+    <string name="step_battery_d">Para que el sistema no cierre ni suspenda MultiVentana (si no, la barra y la conexión se caen). En Xiaomi/Infinix pon también «Sin restricciones» e inicio automático en los ajustes de la app.</string>
     <string name="step_connect_t">Conectar</string>
     <string name="step_connect_d">Un toque. Requiere Wi-Fi y la depuración inalámbrica activa.</string>
     <string name="pair_channel">Vinculación</string>

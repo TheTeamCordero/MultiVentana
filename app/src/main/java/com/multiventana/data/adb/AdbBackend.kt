@@ -8,6 +8,8 @@ import com.multiventana.domain.port.PrivilegedAccess
 import com.multiventana.domain.port.ShellExecutor
 import com.multiventana.domain.port.ShellResult
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.security.PrivateKey
 import java.security.cert.Certificate
 import java.util.concurrent.Callable
@@ -18,7 +20,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
 /** Fallo de ADB con un mensaje que se puede enseñar al usuario. */
-class AdbFailure(message: String) : Exception(message)
+class AdbFailure(message: String, val fatal: Boolean = false) : Exception(message)
 
 /**
  * Cliente ADB integrado: se vincula con la depuración inalámbrica de este mismo teléfono
@@ -30,6 +32,8 @@ class AdbBackend(private val ctx: Context) : ShellExecutor, PrivilegedAccess, De
     private val finder = AdbPortFinder(ctx)
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val lock = Any()
+    private val execLock = Any()
+    private val pool = Executors.newCachedThreadPool { r -> Thread(r, "adb-io").apply { isDaemon = true } }
 
     @Volatile
     private var session: Session? = null
@@ -133,20 +137,15 @@ class AdbBackend(private val ctx: Context) : ShellExecutor, PrivilegedAccess, De
 
     /** La conexión TLS puede quedarse colgada para siempre: se limita el tiempo. */
     private fun connectWithTimeout(s: Session, host: String, port: Int) {
-        val pool = Executors.newSingleThreadExecutor()
+        val future = pool.submit(Callable { s.connect(host, port); Unit })
         try {
-            val future = pool.submit(Callable { s.connect(host, port); Unit })
-            try {
-                future.get(CONNECT_TIMEOUT_S, TimeUnit.SECONDS)
-            } catch (e: TimeoutException) {
-                future.cancel(true)
-                runCatching { s.disconnect() }
-                throw AdbFailure("tiempo agotado en $host:$port")
-            } catch (e: ExecutionException) {
-                throw e.cause ?: e
-            }
-        } finally {
-            pool.shutdownNow()
+            future.get(CONNECT_TIMEOUT_S, TimeUnit.SECONDS)
+        } catch (e: TimeoutException) {
+            future.cancel(true)
+            runCatching { s.disconnect() }
+            throw AdbFailure("tiempo agotado en $host:$port")
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
         }
     }
 
@@ -154,49 +153,78 @@ class AdbBackend(private val ctx: Context) : ShellExecutor, PrivilegedAccess, De
 
     override fun exec(command: String): ShellResult {
         if (state() == AccessState.NEEDS_PERMISSION) return ShellResult.noAccess()
-        var failure: Throwable? = null
-        // Si la conexión se cayó, se reconecta y se reintenta una vez de forma transparente.
-        repeat(EXEC_ATTEMPTS) {
-            if (session?.isConnected != true && connect().isFailure) return ShellResult.noAccess()
-            try {
-                return runShell(command)
-            } catch (e: Throwable) {
-                failure = e
-                resetSession()
-                notifyChange()
+        // Un solo comando a la vez: varios streams simultáneos sobre la misma conexión
+        // (barra, pantalla Inicio, diagnóstico) se cierran entre sí y producían "Stream closed".
+        synchronized(execLock) {
+            var failure: Throwable? = null
+            repeat(EXEC_ATTEMPTS) {
+                if (session?.isConnected != true && connect().isFailure) return ShellResult.noAccess()
+                try {
+                    val r = runShell(command)
+                    if (r != null) return r
+                    // El canal se cerró sin entregar nada: se reintenta por la MISMA conexión.
+                    failure = AdbFailure("el canal se cerró sin respuesta")
+                } catch (e: Throwable) {
+                    failure = e
+                    // Solo se descarta la conexión si de verdad está rota o colgada.
+                    if (e is AdbFailure && e.fatal || session?.isConnected != true) resetSession()
+                    notifyChange()
+                }
             }
+            val reason = "El comando falló: ${describe(failure)}"
+            lastErr = reason
+            return ShellResult(-1, "", reason)
         }
-        val reason = "El comando falló: ${describe(failure)}"
-        lastErr = reason
-        return ShellResult(-1, "", reason)
     }
 
-    /** Ejecuta un comando con tiempo máximo: un comando colgado no debe bloquear toda la app. */
-    private fun runShell(command: String): ShellResult {
+    /**
+     * Ejecuta un comando con tiempo máximo. Devuelve null si el canal se cerró sin entregar
+     * ni siquiera la marca de fin (carrera conocida de libadb), para poder reintentar.
+     */
+    private fun runShell(command: String): ShellResult? {
         val s = session()
-        val pool = Executors.newSingleThreadExecutor()
-        try {
-            val future = pool.submit(
-                Callable {
-                    // El protocolo "shell:" no devuelve código de salida: lo añadimos nosotros al final.
-                    val stream = s.openStream("shell:($command) 2>&1; echo $RC_MARK\$?")
-                    val text = stream.openInputStream().bufferedReader().use { it.readText() }
+        val future = pool.submit(
+            Callable {
+                // El protocolo "shell:" no devuelve código de salida: lo añadimos nosotros al final.
+                val stream = s.openStream("shell:($command) 2>&1; echo $RC_MARK\$?")
+                try {
+                    readAll(stream.openInputStream())
+                } finally {
                     runCatching { stream.close() }
-                    text
-                },
-            )
-            val raw = try {
-                future.get(EXEC_TIMEOUT_S, TimeUnit.SECONDS)
-            } catch (e: TimeoutException) {
-                future.cancel(true)
-                throw AdbFailure("tiempo agotado ejecutando el comando")
-            } catch (e: ExecutionException) {
-                throw e.cause ?: e
-            }
-            return parse(raw)
-        } finally {
-            pool.shutdownNow()
+                }
+            },
+        )
+        val raw = try {
+            future.get(EXEC_TIMEOUT_S, TimeUnit.SECONDS)
+        } catch (e: TimeoutException) {
+            future.cancel(true)
+            throw AdbFailure("tiempo agotado ejecutando el comando", fatal = true)
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
         }
+        if (raw.isEmpty() || !raw.contains(RC_MARK)) return null
+        return parse(raw)
+    }
+
+    /**
+     * Lee el flujo hasta el final. libadb avisa del final con IOException("Stream closed")
+     * en lugar de devolver -1: es el fin normal, así que se corta la lectura y se conserva lo leído.
+     */
+    private fun readAll(input: InputStream): String {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        try {
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                out.write(buffer, 0, n)
+            }
+        } catch (ignored: java.io.IOException) {
+            // fin del flujo
+        } finally {
+            runCatching { input.close() }
+        }
+        return String(out.toByteArray(), Charsets.UTF_8)
     }
 
     private fun parse(raw: String): ShellResult {
@@ -256,7 +284,7 @@ class AdbBackend(private val ctx: Context) : ShellExecutor, PrivilegedAccess, De
         const val CONNECT_SCAN_MS = 6_000L
         const val CONNECT_TIMEOUT_S = 10L
         const val EXEC_TIMEOUT_S = 20L
-        const val EXEC_ATTEMPTS = 2
+        const val EXEC_ATTEMPTS = 3
         const val POST_PAIR_MS = 800L
     }
 }

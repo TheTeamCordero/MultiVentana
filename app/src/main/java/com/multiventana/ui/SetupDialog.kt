@@ -44,6 +44,7 @@ class SetupDialog(private val activity: Activity, private val c: AppContainer) {
     private val steps = listOf(
         Step(R.string.step_notif_t, R.string.step_notif_d, R.string.action_allow, ::notificationsOk, ::askNotifications),
         Step(R.string.step_overlay_t, R.string.step_overlay_d, R.string.action_open, { Settings.canDrawOverlays(activity) }, ::openOverlay),
+        Step(R.string.step_battery_t, R.string.step_battery_d, R.string.action_allow, ::batteryOk, ::askBattery),
         Step(R.string.step_pair_t, R.string.step_pair_d, R.string.action_pair, { c.access.state() != AccessState.NEEDS_PERMISSION }, ::startPairing),
         Step(R.string.step_connect_t, R.string.step_connect_d, R.string.action_connect, { c.access.state() == AccessState.READY }, ::connect),
     )
@@ -139,6 +140,16 @@ class SetupDialog(private val activity: Activity, private val c: AppContainer) {
         if (Build.VERSION.SDK_INT >= 33) activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
+    private fun batteryOk() =
+        activity.getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(activity.packageName) == true
+
+    @android.annotation.SuppressLint("BatteryLife")
+    private fun askBattery() {
+        val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${activity.packageName}"))
+        val ok = runCatching { activity.startActivity(direct) }.isSuccess
+        if (!ok) runCatching { activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+    }
+
     private fun openOverlay() {
         activity.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${activity.packageName}")))
     }
@@ -157,7 +168,10 @@ class SetupDialog(private val activity: Activity, private val c: AppContainer) {
 
     private fun connect() {
         c.runner.run({ c.access.connect().getOrThrow() }) { r ->
-            r.onSuccess { Toast.makeText(activity, R.string.connect_ok, Toast.LENGTH_SHORT).show() }
+            r.onSuccess {
+                Toast.makeText(activity, R.string.connect_ok, Toast.LENGTH_SHORT).show()
+                c.runner.run({ c.keepAlive.apply() }) { }
+            }
             r.onFailure {
                 val why = c.access.lastError() ?: it.message ?: "?"
                 Toast.makeText(activity, activity.getString(R.string.connect_fail_fmt, why), Toast.LENGTH_LONG).show()

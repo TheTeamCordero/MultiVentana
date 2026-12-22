@@ -87,11 +87,12 @@ class FloatingToolbarService : Service() {
         attachOverlay()
         loadCatalog()
         running = true
+        container.runner.run({ if (container.access.state() == AccessState.READY) container.keepAlive.apply() else 0 }) { }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) stopSelf()
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     override fun onDestroy() {
