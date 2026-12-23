@@ -71,6 +71,9 @@ interface WindowController {
     /** Tareas abiertas ahora mismo (para la barra lateral). */
     fun runningTasks(): List<TaskInfo> = emptyList()
 
+    /** Tareas usadas hace poco (ya cerradas o en segundo plano), de la más reciente a la más antigua. */
+    fun recentTasks(): List<TaskInfo> = emptyList()
+
     /** Trae la app al frente respetando su modo de ventana actual. */
     fun bringToFront(app: AppInfo): Result<Unit> = Result.success(Unit)
 }

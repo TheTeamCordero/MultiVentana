@@ -5,8 +5,8 @@ Ventanas flotantes, pantalla dividida y varias apps a la vez en Android, control
 ## Funciones
 
 - **Burbuja flotante** pequeña y arrastrable: se pega como un imán al borde más cercano y se queda ahí hasta que la arrastras; recuerda su posición.
-- **Barra lateral**: arriba las apps que estás usando, una línea y debajo tus favoritas; un toque abre cada app como ventana flotante (o la trae al frente si ya está abierta).
-- **Rectángulo de apps** («…»): buscador y todas las apps del teléfono, con los controles de la ventana actual (pantalla completa, dividida, flotante, cerrar).
+- **Tira de apps** (6 huecos): arriba las usadas hace poco, una línea y debajo hasta 3 favoritas (sin favoritas, las 6 son recientes). Un toque abre la app como ventana flotante, o la trae al frente si ya está abierta.
+- **Rectángulo de apps**: buscador y todas las apps. El botón de abajo de la tira lo abre y lo cierra; tocar fuera de la interfaz lo cierra todo.
 - **Espacios de trabajo**: guarda y abre varias apps repartidas en pantalla dividida, cuadrícula o ventanas flotantes.
 - **Diagnóstico del teléfono**: dice si el sistema permite ventanas libres o si el fabricante las bloquea.
 - Si la app se cierra sola, la pantalla Inicio enseña el motivo para poder copiarlo.

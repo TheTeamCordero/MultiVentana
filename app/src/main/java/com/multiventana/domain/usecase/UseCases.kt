@@ -99,3 +99,38 @@ class ListRunningApps(private val windows: WindowController) {
             .take(limit)
             .toList()
 }
+
+/** Lo que se ve en la tira: las recientes arriba y las favoritas abajo (6 huecos en total). */
+data class StripContent(val recents: List<AppInfo>, val favorites: List<AppInfo>)
+
+object StripBuilder {
+    const val SLOTS = 6
+    const val MAX_FAVORITES = 3
+
+    /** Hasta 3 favoritas; el resto de huecos se rellena con las apps usadas hace poco (sin repetir). */
+    fun build(favorites: List<AppInfo>, candidates: List<AppInfo>): StripContent {
+        val favs = favorites.take(MAX_FAVORITES)
+        val taken = favs.map { it.packageName }.toSet()
+        val recents = candidates
+            .filter { it.packageName !in taken }
+            .distinctBy { it.packageName }
+            .take(SLOTS - favs.size)
+        return StripContent(recents, favs)
+    }
+}
+
+/** Apps usadas hace poco (primero las abiertas ahora) y cuáles están abiertas. */
+data class Recents(val apps: List<AppInfo>, val running: Set<String>)
+
+class ListRecentApps(private val windows: WindowController) {
+    operator fun invoke(known: Map<String, AppInfo>, hidden: Set<String>, limit: Int): Recents {
+        val running = windows.runningTasks().map { it.packageName }
+        val ordered = (running + windows.recentTasks().map { it.packageName }).distinct()
+        val apps = ordered.asSequence()
+            .filter { it !in hidden }
+            .mapNotNull { known[it] }
+            .take(limit)
+            .toList()
+        return Recents(apps, running.toSet())
+    }
+}

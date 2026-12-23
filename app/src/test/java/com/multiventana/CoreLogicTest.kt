@@ -22,7 +22,9 @@ import com.multiventana.domain.usecase.ApplyWindowAction
 import com.multiventana.domain.usecase.LaunchApp
 import com.multiventana.domain.security.CommandPolicy
 import com.multiventana.domain.usecase.LaunchLayout
+import com.multiventana.domain.usecase.ListRecentApps
 import com.multiventana.domain.usecase.ListRunningApps
+import com.multiventana.domain.usecase.StripBuilder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -316,5 +318,47 @@ class CommandPolicyTest {
             "cat /etc/passwd",
             "am force-stop 'x; reboot'",
         ).forEach { assertFalse(it, CommandPolicy.isAllowed(it)) }
+    }
+}
+
+class StripBuilderTest {
+    private fun app(p: String) = AppInfo(p, p, "$p/.Main")
+    private fun apps(vararg names: String) = names.map { app(it) }
+
+    @Test fun withoutFavoritesAllSixSlotsAreRecents() {
+        val c = StripBuilder.build(emptyList(), apps("a", "b", "c", "d", "e", "f", "g"))
+        assertEquals(listOf("a", "b", "c", "d", "e", "f"), c.recents.map { it.packageName })
+        assertEquals(0, c.favorites.size)
+    }
+
+    @Test fun threeFavoritesAndThreeRecents() {
+        val c = StripBuilder.build(apps("x", "y", "z", "w"), apps("a", "b", "c", "d", "e"))
+        assertEquals(listOf("x", "y", "z"), c.favorites.map { it.packageName })
+        assertEquals(listOf("a", "b", "c"), c.recents.map { it.packageName })
+    }
+
+    @Test fun oneFavoriteLeavesFiveRecentsWithoutDuplicates() {
+        val c = StripBuilder.build(apps("a"), apps("a", "b", "c", "d", "e", "f", "g"))
+        assertEquals(listOf("b", "c", "d", "e", "f"), c.recents.map { it.packageName })
+    }
+}
+
+class ListRecentAppsTest {
+    private fun app(p: String) = AppInfo(p, p, "$p/.Main")
+
+    @Test fun runningFirstThenRecentsWithoutDuplicatesOrHidden() {
+        val windows = object : WindowController {
+            override fun launchFreeform(app: AppInfo, bounds: Bounds?) = Result.success(Unit)
+            override fun focusedTask(): TaskInfo? = null
+            override fun place(task: TaskInfo, bounds: Bounds) = Result.success(Unit)
+            override fun setFullscreen(task: TaskInfo) = Result.success(Unit)
+            override fun close(task: TaskInfo) = Result.success(Unit)
+            override fun runningTasks() = listOf(TaskInfo(1, "b"), TaskInfo(2, "home"))
+            override fun recentTasks() = listOf(TaskInfo(3, "a"), TaskInfo(4, "b"), TaskInfo(5, "unknown"))
+        }
+        val known = listOf(app("a"), app("b"), app("home")).associateBy { it.packageName }
+        val result = ListRecentApps(windows)(known, setOf("home"), 6)
+        assertEquals(listOf("b", "a"), result.apps.map { it.packageName })
+        assertEquals(setOf("b", "home"), result.running)
     }
 }

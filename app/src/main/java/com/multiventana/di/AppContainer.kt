@@ -31,6 +31,7 @@ import com.multiventana.domain.port.WorkspaceRepository
 import com.multiventana.domain.usecase.ApplyWindowAction
 import com.multiventana.domain.usecase.LaunchApp
 import com.multiventana.domain.usecase.LaunchLayout
+import com.multiventana.domain.usecase.ListRecentApps
 import com.multiventana.domain.usecase.ListRunningApps
 import com.multiventana.ui.kit.AsyncRunner
 import com.multiventana.ui.kit.IconLoader
@@ -62,6 +63,7 @@ class AppContainer(private val ctx: Context) {
     val launchLayout by lazy { LaunchLayout(windows, screen, layouts, prefs) }
     val launchApp by lazy { LaunchApp(windows, screen, layouts, prefs) }
     val listRunning by lazy { ListRunningApps(windows) }
+    val listRecent by lazy { ListRecentApps(windows) }
     val applyAction by lazy { ApplyWindowAction(windows, screen, layouts, prefs, apps) }
 }
 

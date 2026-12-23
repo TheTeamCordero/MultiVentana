@@ -43,6 +43,8 @@ class AdbWindowController(private val shell: ShellExecutor) : WindowController {
 
     override fun runningTasks(): List<TaskInfo> = listTasks()
 
+    override fun recentTasks(): List<TaskInfo> = DumpsysParser.parseTasks(shell.exec(RECENTS_CMD).out)
+
     override fun bringToFront(app: AppInfo): Result<Unit> = runCatching {
         val intent = "-a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
         shell.exec("am start -n ${quote(app.component)} $intent --display 0 -f $FLAGS").orThrow()
@@ -88,6 +90,7 @@ class AdbWindowController(private val shell: ShellExecutor) : WindowController {
 
         // NEW_TASK | REORDER_TO_FRONT: reutiliza la tarea si ya existe y la trae al frente.
         const val FLAGS = "0x10020000"
+        const val RECENTS_CMD = "dumpsys activity recents | grep -E 'Recent #'"
         const val TASKS_CMD = "dumpsys activity activities | grep -E 'Task\\{'"
         const val FOCUS_CMD = "dumpsys activity activities | grep -E 'ResumedActivity'"
         const val MAX_POLLS = 10

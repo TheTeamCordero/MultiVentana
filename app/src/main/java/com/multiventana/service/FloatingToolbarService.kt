@@ -29,8 +29,8 @@ import com.multiventana.R
 import com.multiventana.di.App
 import com.multiventana.di.AppContainer
 import com.multiventana.domain.model.AppInfo
-import com.multiventana.domain.model.WindowAction
 import com.multiventana.domain.port.AccessState
+import com.multiventana.domain.usecase.StripBuilder
 import com.multiventana.ui.PickerActivity
 import com.multiventana.ui.bar.AppsPanelView
 import com.multiventana.ui.bar.SideBarView
@@ -40,8 +40,9 @@ import com.multiventana.ui.kit.toMessage
 import kotlin.math.hypot
 
 /**
- * Burbuja pequeña y arrastrable (esquema 3) que despliega la barra lateral (esquema 2):
- * apps abiertas, favoritas y «…», que abre el rectángulo con buscador y todas las apps (esquema 1).
+ * Burbuja pequeña y arrastrable (esquema 3) que despliega la tira de apps (esquema 2):
+ * recientes arriba, favoritas abajo y un botón que abre/cierra el rectángulo con buscador (esquema 1).
+ * Tocar fuera de la interfaz la cierra.
  */
 class FloatingToolbarService : Service() {
 
@@ -65,13 +66,15 @@ class FloatingToolbarService : Service() {
     private var catalog: Catalog? = null
     private var refreshing = false
     private var runningNow: Set<String> = emptySet()
+    private var recentsCache: List<AppInfo> = emptyList()
+    private var raised = false
     private var bubbleVertical = true
     private var snapAnimator: ValueAnimator? = null
 
     private val poll = object : Runnable {
         override fun run() {
             if (mode == Mode.COLLAPSED) return
-            refreshRunning()
+            refreshStrip()
             handler.postDelayed(this, POLL_MS)
         }
     }
@@ -118,18 +121,17 @@ class FloatingToolbarService : Service() {
             (area.height * MAX_BAR_FRACTION).toInt(),
             DragListener({ mode == Mode.BAR }) { onHandleTap() },
             { app, isRunning -> onBarApp(app, isRunning) },
-            { setMode(Mode.PANEL) },
+            { togglePanel() },
         )
         panel = AppsPanelView(
             this,
             container.iconLoader,
             panelHeight,
-            ACTIONS,
             { app -> onPanelApp(app) },
             { onEditFavorites() },
-            { action -> perform(action) },
+            { hasFocus -> onSearchFocus(hasFocus) },
         )
-        row = KeyRow(this) { onBack() }
+        row = KeyRow(this, { onBack() }, { onOutside() })
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.TOP
     }
@@ -158,6 +160,9 @@ class FloatingToolbarService : Service() {
             PixelFormat.TRANSLUCENT,
         )
         params.gravity = Gravity.TOP or Gravity.START
+        // El teclado solo aparece cuando el usuario toca el buscador.
+        params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN or
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
         params.x = saved.getInt(KEY_X, dp(8))
         params.y = saved.getInt(KEY_Y, dp(160))
         render()
@@ -188,7 +193,12 @@ class FloatingToolbarService : Service() {
             }
         }
         // El buscador necesita foco para el teclado; el resto del tiempo no debe robárselo a las apps.
-        params.flags = if (mode == Mode.PANEL) BASE_FLAGS else BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        var flags = BASE_FLAGS
+        if (mode != Mode.PANEL) flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        // Con la tira abierta se avisa de los toques fuera para poder cerrarla (el toque sigue su camino).
+        if (mode != Mode.COLLAPSED) flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        params.flags = flags
+        sidebar.setPanelOpen(mode == Mode.PANEL, !onLeftHalf())
         row.post { keepOnScreen() }
     }
 
@@ -209,26 +219,45 @@ class FloatingToolbarService : Service() {
 
     private fun setMode(next: Mode) {
         if (next == mode) return
-        if (next == Mode.PANEL) {
-            // En el panel la barra sube para que el teclado no tape el buscador.
-            restoreY = params.y
-            params.y = container.screen.usableBounds().top + dp(12)
-        } else if (mode == Mode.PANEL) {
-            params.y = restoreY
-            panel.reset()
-        }
+        val previous = mode
+        if (previous == Mode.PANEL) leavePanel()
         if (next != Mode.COLLAPSED) snapAnimator?.cancel()
         mode = next
         if (next == Mode.COLLAPSED) {
             handler.removeCallbacks(poll)
-        } else if (next == Mode.BAR) {
-            sidebar.setFavorites(container.favorites.all())
+        } else if (next == Mode.BAR && previous == Mode.COLLAPSED) {
             if (catalog?.apps.isNullOrEmpty()) loadCatalog()
+            updateStrip()
             handler.removeCallbacks(poll)
             handler.post(poll)
         }
         render()
         if (next == Mode.COLLAPSED) row.post { snapToEdge() }
+    }
+
+    private fun togglePanel() = setMode(if (mode == Mode.PANEL) Mode.BAR else Mode.PANEL)
+
+    private fun leavePanel() {
+        panel.reset()
+        if (raised) {
+            raised = false
+            params.y = restoreY
+        }
+    }
+
+    /** Al escribir en el buscador la ventana sube para que el teclado no la tape. */
+    private fun onSearchFocus(hasFocus: Boolean) {
+        if (mode != Mode.PANEL || !attached) return
+        if (hasFocus && !raised) {
+            raised = true
+            restoreY = params.y
+            params.y = container.screen.usableBounds().top + dp(12)
+            wm.updateViewLayout(row, params)
+        } else if (!hasFocus && raised) {
+            raised = false
+            params.y = restoreY
+            wm.updateViewLayout(row, params)
+        }
     }
 
     /**
@@ -284,13 +313,27 @@ class FloatingToolbarService : Service() {
         animator.start()
     }
 
-    private fun onHandleTap() = setMode(if (mode == Mode.PANEL) Mode.BAR else Mode.COLLAPSED)
+    /** El asa cierra todo y deja solo la burbuja. */
+    private fun onHandleTap() = setMode(Mode.COLLAPSED)
 
-    /** Atrás cierra el panel si está abierto. */
-    private fun onBack(): Boolean {
-        if (mode != Mode.PANEL) return false
-        setMode(Mode.BAR)
-        return true
+    /** Atrás: primero cierra el rectángulo y luego la tira. */
+    private fun onBack(): Boolean = when (mode) {
+        Mode.PANEL -> {
+            setMode(Mode.BAR)
+            true
+        }
+        Mode.BAR -> {
+            setMode(Mode.COLLAPSED)
+            true
+        }
+        Mode.COLLAPSED -> false
+    }
+
+    /** Tocar fuera de la interfaz la cierra (salvo mientras se escribe en el buscador). */
+    private fun onOutside() {
+        if (mode == Mode.COLLAPSED) return
+        if (mode == Mode.PANEL && panel.isSearching()) return
+        setMode(Mode.COLLAPSED)
     }
 
     // ── Acciones ─────────────────────────────────────────────────────────
@@ -314,8 +357,6 @@ class FloatingToolbarService : Service() {
 
     private fun bringToFront(app: AppInfo) = background { container.windows.bringToFront(app).getOrThrow() }
 
-    private fun perform(action: WindowAction) = background { container.applyAction(action).getOrThrow() }
-
     private fun background(work: () -> Unit) {
         container.runner.run(work) { result ->
             result.onFailure { Toast.makeText(this, it.toMessage(this), Toast.LENGTH_SHORT).show() }
@@ -333,33 +374,57 @@ class FloatingToolbarService : Service() {
                 catalog = it
                 if (it.apps.isEmpty()) Toast.makeText(this, R.string.apps_hidden_hint, Toast.LENGTH_LONG).show()
                 panel.setApps(it.apps)
-                refreshRunning()
+                refreshStrip()
             }
         }
     }
 
-    /** Consulta las apps abiertas. Solo con acceso listo: no debe provocar reconexiones en bucle. */
-    private fun refreshRunning() {
+    private fun updateStrip() {
+        sidebar.setContent(StripBuilder.build(container.favorites.all(), recentsCache), runningNow)
+    }
+
+    /** Consulta las apps abiertas y recientes. Solo con acceso listo: no debe provocar reconexiones en bucle. */
+    private fun refreshStrip() {
         val known = catalog ?: return
         if (refreshing || mode == Mode.COLLAPSED) return
         if (container.access.state() != AccessState.READY) return
         refreshing = true
-        container.runner.run({ container.listRunning(known.byPackage, known.hidden, MAX_RUNNING) }) { result ->
+        container.runner.run({ container.listRecent(known.byPackage, known.hidden, SCAN_LIMIT) }) { result ->
             refreshing = false
             result.onSuccess {
-                runningNow = it.map { app -> app.packageName }.toSet()
-                if (mode != Mode.COLLAPSED) sidebar.setRunning(it)
+                recentsCache = it.apps
+                runningNow = it.running
+                if (mode != Mode.COLLAPSED) updateStrip()
             }
         }
     }
 
     // ── Gestos ───────────────────────────────────────────────────────────
 
-    /** Raíz de la ventana: el botón Atrás cierra el panel. */
-    private class KeyRow(ctx: Context, private val onBack: () -> Boolean) : LinearLayout(ctx) {
+    /** Raíz de la ventana: Atrás cierra el panel y un toque fuera cierra la interfaz. */
+    private class KeyRow(
+        ctx: Context,
+        private val onBack: () -> Boolean,
+        private val onOutside: () -> Unit,
+    ) : LinearLayout(ctx) {
+        init {
+            // La raíz toma el foco inicial: así el buscador no abre el teclado por sí solo.
+            isFocusable = true
+            isFocusableInTouchMode = true
+            descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        }
+
         override fun dispatchKeyEvent(event: KeyEvent): Boolean {
             if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP && onBack()) return true
             return super.dispatchKeyEvent(event)
+        }
+
+        override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                onOutside()
+                return true
+            }
+            return super.dispatchTouchEvent(ev)
         }
     }
 
@@ -450,23 +515,13 @@ class FloatingToolbarService : Service() {
         private const val SNAP_MS = 160L
         private const val BASE_FLAGS =
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-        private const val SIDEBAR_WIDTH_DP = 58
+        private const val SIDEBAR_WIDTH_DP = 60
         private const val PANEL_WIDTH_DP = 284
-        private const val PANEL_HEIGHT_DP = 430
-        private const val MAX_PANEL_FRACTION = 0.55f
+        private const val PANEL_HEIGHT_DP = 470
+        private const val MAX_PANEL_FRACTION = 0.62f
         private const val MAX_BAR_FRACTION = 0.8f
-        private const val MAX_RUNNING = 5
+        private const val SCAN_LIMIT = 12
         private const val POLL_MS = 8_000L
-
-        private val ACTIONS = listOf(
-            WindowAction.FULLSCREEN to R.drawable.ic_fullscreen,
-            WindowAction.SPLIT_TOP to R.drawable.ic_split_top,
-            WindowAction.SPLIT_BOTTOM to R.drawable.ic_split_bottom,
-            WindowAction.SPLIT_LEFT to R.drawable.ic_split_left,
-            WindowAction.SPLIT_RIGHT to R.drawable.ic_split_right,
-            WindowAction.POPUP to R.drawable.ic_popup,
-            WindowAction.CLOSE to R.drawable.ic_close,
-        )
 
         fun start(ctx: Context) {
             ctx.startForegroundService(Intent(ctx, FloatingToolbarService::class.java))

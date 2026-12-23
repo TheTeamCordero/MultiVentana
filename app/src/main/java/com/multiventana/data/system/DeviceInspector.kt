@@ -50,6 +50,8 @@ class ShellDeviceInspector(private val shell: ShellExecutor) : DeviceInspector {
                 "do echo \$k=\$(settings get global \$k); done",
             "echo -- sistema",
             "dumpsys activity | grep -E 'mSupports(MultiWindow|FreeformWindowManagement|SplitScreenMultiWindow|PictureInPicture|MultiDisplay)='",
+            "echo -- recientes",
+            "dumpsys activity recents | grep -E 'Recent #' | head -n 3",
             "echo -- root",
             "ls /system/bin/su /system/xbin/su /sbin/su /debug_ramdisk/su 2>/dev/null",
         ).joinToString("; ")

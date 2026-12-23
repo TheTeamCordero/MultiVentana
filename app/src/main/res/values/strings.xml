@@ -52,7 +52,7 @@
     <string name="orient_stacked">Arriba · Abajo</string>
     <string name="orient_side">Izq. · Der.</string>
     <string name="grid_hint">Se reparten en cuadrícula según cuántas elijas</string>
-    <string name="search_hint">Buscar app</string>
+    <string name="search_hint">Buscar aplicaciones</string>
     <string name="selected_fmt">Seleccionadas: %1$d (elige de %2$d a %3$d)</string>
     <string name="max_reached">Máximo %1$d apps en este modo</string>
     <string name="action_start">Iniciar</string>
@@ -136,6 +136,7 @@
     <string name="action_undo">Deshacer cambios</string>
     <string name="undo_message">Se restaurarán los valores que tenía tu teléfono antes de usar MultiVentana.</string>
     <string name="undo_done">Valores originales restaurados</string>
+    <string name="apps_available">Aplicaciones disponibles</string>
     <string name="pair_fail_fmt">No se pudo vincular: %1$s</string>
     <string name="pair_ok_idle">Vinculado ✓ pero sin conexión todavía: %1$s. Vuelve a MultiVentana y toca «Conectar».</string>
     <string name="connect_fail_fmt">No se pudo conectar: %1$s</string>
