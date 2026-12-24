@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MultiVentana</string>
+
+    <!-- Navegación -->
+    <string name="nav_home">Inicio</string>
+    <string name="nav_spaces">Espacios</string>
+    <string name="nav_settings">Ajustes</string>
+
+    <!-- Inicio -->
+    <string name="home_tagline">Desbloquea el multiventana oculto de tu Android</string>
+    <string name="section_create">Crear ventanas</string>
+    <string name="section_toolbar">Control rápido</string>
+    <string name="type_popup_full">Ventanas flotantes</string>
+    <string name="type_popup_desc">Apps pequeñas sobre cualquier pantalla</string>
+    <string name="type_split_full">Pantalla dividida</string>
+    <string name="type_split_desc">Dos apps a la vez, tú eliges la proporción</string>
+    <string name="type_grid_full">Multiventana</string>
+    <string name="type_grid_desc">Hasta 4 apps corriendo juntas</string>
+    <string name="toolbar_title">Barra flotante</string>
+    <string name="toolbar_desc">Burbuja que abre una barra lateral con tus apps recientes, favoritas y todas las demás</string>
+
+    <!-- Estado de acceso -->
+    <string name="status_ready">Listo</string>
+    <string name="status_ready_sub">La burbuja puede abrir tus apps</string>
+    <string name="status_perm">Falta activar el servicio</string>
+    <string name="status_perm_sub">Dos pasos, una sola vez. Sin ADB ni códigos</string>
+
+    <!-- Diagnóstico -->
+    <string name="diag_title">Prueba de ventana flotante</string>
+    <string name="diag_idle">Abre los Ajustes del teléfono en una ventana y mide si de verdad quedó flotante.</string>
+    <string name="diag_action">Probar ahora</string>
+    <string name="diag_running">Probando… no toques la pantalla</string>
+
+    <!-- Hoja de configuración -->
+    <string name="sheet_title">Nueva distribución</string>
+    <string name="type_popup">Flotantes</string>
+    <string name="type_split">Dividida</string>
+    <string name="type_grid">Cuadrícula</string>
+    <string name="size_small">Pequeña</string>
+    <string name="size_medium">Mediana</string>
+    <string name="size_large">Grande</string>
+    <string name="orient_stacked">Arriba · Abajo</string>
+    <string name="orient_side">Izq. · Der.</string>
+    <string name="grid_hint">Se reparten en cuadrícula según cuántas elijas</string>
+    <string name="search_hint">Buscar aplicaciones</string>
+    <string name="selected_fmt">Seleccionadas: %1$d (elige de %2$d a %3$d)</string>
+    <string name="max_reached">Máximo %1$d apps en este modo</string>
+    <string name="action_start">Iniciar</string>
+    <string name="action_save_space">Guardar espacio</string>
+    <string name="space_name_hint">Nombre del espacio</string>
+    <string name="space_default_name">Mi espacio</string>
+
+    <!-- Espacios -->
+    <string name="spaces_tagline">Tus combinaciones de apps, a un toque</string>
+    <string name="spaces_empty">Aún no tienes espacios.\nToca + para crear el primero.</string>
+
+    <!-- Ajustes -->
+    <string name="settings_tagline">Opciones que el fabricante esconde</string>
+    <string name="section_unlock">Ventanas del sistema</string>
+    <string name="section_windows">Ventanas</string>
+    <string name="section_guide">Guía</string>
+    <string name="gap_fmt">Separación entre ventanas: %1$d dp</string>
+    <string name="guide_title">Cómo funciona</string>
+    <string name="guide_steps">MultiVentana usa las ventanas libres que Android trae ocultas y un servicio de accesibilidad para la burbuja. No usa ADB, Wi-Fi ni root, y sigue funcionando después de reiniciar.\nSi una app ya estaba abierta a pantalla completa, ciérrala desde Recientes y vuelve a abrirla desde la burbuja.</string>
+
+    <!-- Notificación -->
+
+    <!-- Errores -->
+    <string name="err_no_access">Activa MultiVentana en Accesibilidad (pantalla Inicio → Configurar).</string>
+    <string name="err_no_focus">Abre primero otra app y luego elige la segunda</string>
+    <string name="err_generic">Algo salió mal. Inténtalo de nuevo.</string>
+    <string name="action_setup">Configurar</string>
+    <string name="action_close">Cerrar</string>
+    <string name="action_open_wizard">Abrir asistente</string>
+    <string name="setup_title">Configuración inicial</string>
+    <string name="setup_intro">Dos pasos, una sola vez. El asistente marca cada uno cuando está listo.</string>
+    <string name="apps_hidden_hint">No puedo ver tus apps. Abre Ajustes → Apps → MultiVentana → Permisos y permite «Lista de apps instaladas».</string>
+    <string name="apps_available">Aplicaciones disponibles</string>
+    <string name="diag_last_crash">La app se cerró inesperadamente la última vez. Toca «Copiar informe» y envíamelo:</string>
+    <string name="dev_options_hint">Activa las Opciones de desarrollador: Ajustes → Acerca del teléfono → toca 7 veces «Número de compilación».</string>
+    <string name="home_favs_title">Favoritas</string>
+    <string name="home_favs_empty">Elige tus apps una sola vez y ábrelas con un toque, también desde el círculo flotante.</string>
+    <string name="action_edit_favs">Editar favoritas</string>
+    <string name="picker_title_fav">Elegir favoritas</string>
+    <string name="picker_title_launch">Abrir app</string>
+    <string name="action_save">Guardar</string>
+    <string name="diag_copy">Copiar informe</string>
+    <string name="copied">Informe copiado</string>
+    <!-- Servicio y configuración -->
+    <string name="a11y_desc">Muestra la burbuja flotante y abre tus apps en ventanas. Solo mira qué app está delante y el tamaño de su ventana; no guarda ni envía lo que escribes o ves.</string>
+    <string name="step_a11y_t">Activar la burbuja (Accesibilidad)</string>
+    <string name="step_a11y_d">En Accesibilidad entra en «Apps descargadas» (o «Apps instaladas») → MultiVentana → activar.\nSi sale «Ajuste restringido»: toca «Información de la app» → menú ⋮ arriba → «Permitir ajustes restringidos», y vuelve a intentarlo.\nEn Xiaomi, además: Información de la app → Otros permisos → permite abrir ventanas en segundo plano.</string>
+    <string name="step_freeform_t">Activar ventanas libres</string>
+    <string name="step_freeform_d">En Opciones de desarrollador activa «Habilitar ventanas de formato libre» (o «ventanas libres») y «Forzar actividades a cambiar de tamaño». Después REINICIA el teléfono.</string>
+    <string name="action_open_a11y">Abrir Accesibilidad</string>
+    <string name="action_app_info">Información de la app</string>
+    <string name="action_dev_options">Abrir Opciones de desarrollador</string>
+    <string name="unlock_steps">Android no deja que una app cambie estas opciones sin ADB: se activan a mano, una vez.\n1. «Habilitar ventanas de formato libre».\n2. «Forzar actividades a cambiar de tamaño».\n3. Reinicia el teléfono.</string>
+    <string name="test_ok">Funciona ✓ Se abrió en ventana flotante.</string>
+    <string name="test_full">La app se abrió, pero NO en ventana pequeña ✗. Revisa las ventanas libres, reinicia y cierra Ajustes desde Recientes antes de repetir. Toca «Copiar informe» y envíamelo.</string>
+    <string name="test_none">No encontré la ventana: puede que no se abriera. Toca «Copiar informe» y envíamelo.</string>
+    <string name="err_already">Esa app ya está delante</string>
+    <string name="err_split">Este teléfono no permitió dividir la pantalla</string>
+</resources>
