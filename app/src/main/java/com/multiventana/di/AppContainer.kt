@@ -67,6 +67,8 @@ class AppContainer(private val ctx: Context) {
         check(r.ok) { r.err.ifBlank { r.out } }
     }
 
+    val modes by lazy { com.multiventana.data.system.ModeLauncher(ctx, guarded) }
+
     private val layouts by lazy { LayoutFactory() }
     val launchLayout by lazy { LaunchLayout(windows, screen, layouts, prefs) }
     val launchApp by lazy { LaunchApp(windows, screen, layouts, prefs) }

@@ -94,6 +94,8 @@ class HomeScreen(private val activity: Activity, private val c: AppContainer) : 
             }, b = 12)
         }
 
+        col.add(a.button("Modo launcher", false) { enableLauncher(a) }, b = 12)
+
         // Estado del acceso
         val status = a.card()
         val top = a.row()

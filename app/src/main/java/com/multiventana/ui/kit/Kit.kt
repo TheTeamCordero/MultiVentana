@@ -22,18 +22,18 @@ import com.multiventana.domain.model.Arrangement
 
 /** Tokens de diseño: tema oscuro (ahorra batería en AMOLED) con acento turquesa. */
 object Palette {
-    val BG = 0xFF0B0E13.toInt()
-    val SURFACE = 0xFF141922.toInt()
-    val CARD = 0xFF1B212C.toInt()
-    val STROKE = 0xFF262E3B.toInt()
-    val TEXT = 0xFFE8ECF3.toInt()
-    val DIM = 0xFF8A94A6.toInt()
-    val ACCENT = 0xFF5EEAD4.toInt()
-    val ACCENT_ON = 0xFF04201C.toInt()
-    val ACCENT_SOFT = 0x335EEAD4
-    val DANGER = 0xFFFF6B6B.toInt()
-    val OK = 0xFF4ADE80.toInt()
-    val WARN = 0xFFFBBF24.toInt()
+    val BG = 0xFF000000.toInt()
+    val SURFACE = 0xFF121212.toInt()
+    val CARD = 0xFF1F1F1F.toInt()
+    val STROKE = 0xFF333333.toInt()
+    val TEXT = 0xFFFFFFFF.toInt()
+    val DIM = 0xFFA0A0A0.toInt()
+    val ACCENT = 0xFFFFFFFF.toInt()
+    val ACCENT_ON = 0xFF000000.toInt()
+    val ACCENT_SOFT = 0x33FFFFFF
+    val DANGER = 0xFFFFFFFF.toInt()
+    val OK = 0xFFFFFFFF.toInt()
+    val WARN = 0xFFCCCCCC.toInt()
     val RIPPLE = 0x22FFFFFF
 }
 

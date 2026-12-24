@@ -45,9 +45,9 @@ internal fun Context.barButton(res: Int, tint: Int, onClick: () -> Unit): ImageV
         setOnClickListener { onClick() }
     }
 
-private const val BLUE = 0xFF3B82F6.toInt()
-private const val RED = 0xFFF43F2E.toInt()
-private const val GREY = 0xFF8A8F98.toInt()
+private const val BLUE = 0xFFFFFFFF.toInt()
+private const val RED = 0xFFD0D0D0.toInt()
+private const val GREY = 0xFF666666.toInt()
 
 /** Icono con un círculo «+» o «−» en la esquina (sin círculo si [badge] está oculto). */
 private fun badged(ctx: Context, icon: ImageView, size: Int, badge: android.widget.TextView) =
@@ -58,6 +58,7 @@ private fun badged(ctx: Context, icon: ImageView, size: Int, badge: android.widg
 
 private fun android.widget.TextView.mark(sign: String, color: Int) {
     text = sign
+    setTextColor(Palette.BG)
     gravity = Gravity.CENTER
     includeFontPadding = false
     background = shape(color, dp(9).toFloat())
@@ -81,6 +82,7 @@ internal class SideBarView(
     private var running: Set<String> = emptySet()
     private var editing = false
     var onRemove: (AppInfo) -> Unit = {}
+    var onHold: (AppInfo, View) -> Unit = { _, _ -> }
     private val list = LinearLayout(ctx)
     private val toggle: ImageView
 
@@ -102,7 +104,7 @@ internal class SideBarView(
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = OVER_SCROLL_NEVER
         scroll.addView(list, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         toggle = context.barButton(R.drawable.ic_apps, Palette.TEXT) { onToggle() }
         toggle.pressable(Palette.CARD, 14, Palette.STROKE)
@@ -166,6 +168,7 @@ internal class SideBarView(
         if (active) button.background = shape(Palette.ACCENT_SOFT, dp(14).toFloat()) else button.pressable(0, 14, 0)
         button.layoutParams = LinearLayout.LayoutParams(dp(TILE_DP), dp(TILE_DP))
         button.setOnClickListener { onApp(app, active) }
+        button.setOnLongClickListener { onHold(app, it); true }
         return button
     }
 
@@ -200,6 +203,7 @@ internal class AppsPanelView(
     private var editing = false
     private var favorites: Set<String> = emptySet()
     private lateinit var editButton: ImageView
+    var onHold: (AppInfo, View) -> Unit = { _, _ -> }
     private val gridAdapter = GridAdapter()
     private val search = EditText(ctx)
     private val grid = GridView(ctx)
@@ -230,8 +234,10 @@ internal class AppsPanelView(
         val top = LinearLayout(ctx)
         top.orientation = LinearLayout.HORIZONTAL
         top.gravity = Gravity.CENTER_VERTICAL
+        search.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
+        search.compoundDrawablePadding = dp(8)
         top.addView(search, LinearLayout.LayoutParams(0, dp(40), 1f))
-        editButton = ctx.barButton(R.drawable.ic_add, Palette.ACCENT) { onEditFavorites() }
+        editButton = ctx.barButton(R.drawable.ic_edit, Palette.ACCENT) { onEditFavorites() }
         top.addView(editButton, LinearLayout.LayoutParams(dp(40), dp(40)))
         addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
@@ -250,7 +256,8 @@ internal class AppsPanelView(
         grid.adapter = gridAdapter
         val gridParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            (heightPx - dp(104)).coerceAtLeast(dp(120)),
+            0,
+            1f,
         )
         gridParams.topMargin = dp(4)
         addView(grid, gridParams)
@@ -264,7 +271,7 @@ internal class AppsPanelView(
     fun setEditing(on: Boolean, chosen: Set<String>) {
         editing = on
         favorites = chosen
-        editButton.setImageResource(if (on) R.drawable.ic_check else R.drawable.ic_add)
+        editButton.setImageResource(if (on) R.drawable.ic_check else R.drawable.ic_edit)
         gridAdapter.notifyDataSetChanged()
     }
 
@@ -304,7 +311,7 @@ internal class AppsPanelView(
     /** Una app de la cuadrícula: icono y nombre de una línea. */
     private inner class Cell(ctx: Context) : LinearLayout(ctx) {
         private val iconView = ImageView(ctx)
-        private val name = ctx.label("", 10f, Palette.DIM)
+        private val name = ctx.label("", 12f, Palette.TEXT)
         private var current: AppInfo? = null
         private val badge = ctx.label("", 14f, Palette.TEXT, true)
 
@@ -314,7 +321,8 @@ internal class AppsPanelView(
             setPadding(dp(2), dp(6), dp(2), dp(4))
             pressable(0, 12, 0)
             setOnClickListener { current?.let(onApp) }
-            addView(badged(ctx, iconView, 40, badge), LinearLayout.LayoutParams(dp(52), dp(46)))
+            setOnLongClickListener { v -> if (!editing) current?.let { onHold(it, v) }; true }
+            addView(badged(ctx, iconView, 48, badge), LinearLayout.LayoutParams(dp(62), dp(54)))
             name.maxLines = 1
             name.ellipsize = TextUtils.TruncateAt.END
             name.gravity = Gravity.CENTER
@@ -335,6 +343,6 @@ internal class AppsPanelView(
     }
 
     private companion object {
-        const val COLUMNS = 4
+        const val COLUMNS = 3
     }
 }

@@ -197,7 +197,7 @@ class AdbBackend(private val ctx: Context) : ShellExecutor, PrivilegedAccess, De
         // Un solo comando a la vez: varios canales simultáneos sobre la misma conexión se pisan.
         synchronized(execLock) {
             var failure: Throwable? = null
-            val readOnly = command.startsWith("dumpsys ") || command.startsWith("settings get ")
+            val readOnly = (command.startsWith("dumpsys ") && "WMShell" !in command) || command.startsWith("settings get ")
             repeat(if (readOnly) EXEC_ATTEMPTS else 1) {
                 if (session?.isConnected != true) {
                     // Sin conexión no se insiste en cada comando: se espera un poco entre intentos.

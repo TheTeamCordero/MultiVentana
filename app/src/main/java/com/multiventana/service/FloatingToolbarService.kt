@@ -25,6 +25,7 @@ import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import android.widget.Toast
+import com.multiventana.ui.kit.Palette
 import com.multiventana.R
 import com.multiventana.di.App
 import com.multiventana.di.AppContainer
@@ -61,6 +62,8 @@ class FloatingToolbarService : Service() {
 
     private var mode = Mode.COLLAPSED
     private var editing = false
+    private var panelHeight = 0
+    private var menu: android.view.View? = null
     private var lastLaunch = "" to 0L
     private var panelWidth = 0
     private var restoreY = 0
@@ -113,7 +116,7 @@ class FloatingToolbarService : Service() {
     private fun buildViews() {
         val area = container.screen.usableBounds()
         panelWidth = minOf(dp(PANEL_WIDTH_DP), area.width - dp(SIDEBAR_WIDTH_DP) - dp(24)).coerceAtLeast(dp(200))
-        val panelHeight = minOf(dp(PANEL_HEIGHT_DP), (area.height * MAX_PANEL_FRACTION).toInt())
+        panelHeight = minOf(dp(PANEL_HEIGHT_DP), (area.height * MAX_PANEL_FRACTION).toInt())
 
         bubble = buildBubble()
         applyBubbleShape()
@@ -134,6 +137,8 @@ class FloatingToolbarService : Service() {
             { hasFocus -> onSearchFocus(hasFocus) },
         )
         sidebar.onRemove = { toggleFavorite(it) }
+        sidebar.onHold = { app, v -> showMenu(app, v) }
+        panel.onHold = { app, v -> showMenu(app, v) }
         row = KeyRow(this, { onBack() }, { onOutside() })
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.TOP
@@ -183,15 +188,15 @@ class FloatingToolbarService : Service() {
             Mode.BAR -> row.addView(sidebar, LinearLayout.LayoutParams(wrap, wrap))
             Mode.PANEL -> {
                 val gap = dp(8)
-                val panelParams = LinearLayout.LayoutParams(panelWidth, wrap)
+                val panelParams = LinearLayout.LayoutParams(panelWidth, panelHeight)
                 if (onLeftHalf()) {
                     panelParams.leftMargin = gap
-                    row.addView(sidebar, LinearLayout.LayoutParams(wrap, wrap))
+                    row.addView(sidebar, LinearLayout.LayoutParams(wrap, panelHeight))
                     row.addView(panel, panelParams)
                 } else {
                     panelParams.rightMargin = gap
                     row.addView(panel, panelParams)
-                    row.addView(sidebar, LinearLayout.LayoutParams(wrap, wrap))
+                    row.addView(sidebar, LinearLayout.LayoutParams(wrap, panelHeight))
                 }
             }
         }
@@ -222,6 +227,7 @@ class FloatingToolbarService : Service() {
 
     private fun setMode(next: Mode) {
         if (next == mode) return
+        closeMenu()
         val previous = mode
         if (next != Mode.PANEL && editing) showEditing(false)
         if (previous == Mode.PANEL) leavePanel()
@@ -345,6 +351,49 @@ class FloatingToolbarService : Service() {
     private fun onBarApp(app: AppInfo, isRunning: Boolean) {
         setMode(Mode.COLLAPSED)
         if (isRunning) bringToFront(app) else launch(app)
+    }
+
+    private fun closeMenu() {
+        menu?.let { runCatching { wm.removeView(it) } }
+        menu = null
+    }
+
+    /** Menú al mantener pulsada una app: pantalla completa o dividida. */
+    private fun showMenu(app: AppInfo, anchor: android.view.View) {
+        closeMenu()
+        val box = android.widget.LinearLayout(this)
+        box.background = com.multiventana.ui.kit.shape(Palette.CARD, dp(18).toFloat())
+        fun option(text: String, icon: Int, split: Boolean) {
+            val item = android.widget.TextView(this)
+            item.text = text
+            item.textSize = 13f
+            item.gravity = Gravity.CENTER
+            item.setTextColor(Palette.TEXT)
+            item.setCompoundDrawablesWithIntrinsicBounds(0, icon, 0, 0)
+            item.setPadding(dp(14), dp(12), dp(14), dp(12))
+            item.setOnClickListener {
+                closeMenu()
+                setMode(Mode.COLLAPSED)
+                background { if (split) container.modes.split(app) else container.modes.fullscreen(app) }
+            }
+            box.addView(item, android.widget.LinearLayout.LayoutParams(dp(110), -2))
+        }
+        option("Pantalla\ncompleta", R.drawable.ic_fullscreen, false)
+        option("Pantalla\ndividida", R.drawable.ic_split_bottom, true)
+        box.setOnTouchListener { _, e -> if (e.action == android.view.MotionEvent.ACTION_OUTSIDE) closeMenu(); false }
+        val at = IntArray(2).also { anchor.getLocationOnScreen(it) }
+        val area = container.screen.usableBounds()
+        val lp = WindowManager.LayoutParams(
+            -2, -2, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            android.graphics.PixelFormat.TRANSLUCENT,
+        )
+        lp.gravity = Gravity.TOP or Gravity.START
+        val left = at[0] + anchor.width / 2 < area.width / 2
+        lp.x = if (left) at[0] + anchor.width else (at[0] - dp(220)).coerceAtLeast(0)
+        lp.y = (at[1] - area.top).coerceAtLeast(0)
+        wm.addView(box, lp)
+        menu = box
     }
 
     private fun onPanelApp(app: AppInfo) {

@@ -52,6 +52,18 @@
             android:taskAffinity=""
             android:theme="@style/Transparent" />
 
+        <activity
+            android:name=".ui.LauncherActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <activity android:name=".ui.GoActivity" android:exported="false" />
 
         <service
