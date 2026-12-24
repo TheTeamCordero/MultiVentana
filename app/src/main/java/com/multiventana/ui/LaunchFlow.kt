@@ -6,14 +6,14 @@ import com.multiventana.R
 import com.multiventana.di.AppContainer
 import com.multiventana.domain.model.AppInfo
 import com.multiventana.domain.model.LayoutSpec
-import com.multiventana.domain.port.AccessState
+import com.multiventana.service.FloatingToolbarService
 import com.multiventana.ui.kit.toMessage
 
 /** Orquesta el lanzamiento: comprueba acceso, despeja la pantalla y abre las ventanas. */
 class LaunchFlow(private val activity: Activity, private val c: AppContainer) {
 
     fun start(spec: LayoutSpec, apps: List<AppInfo>) {
-        if (c.access.state() == AccessState.NEEDS_PERMISSION) {
+        if (FloatingToolbarService.instance == null) {
             Toast.makeText(activity, R.string.err_no_access, Toast.LENGTH_LONG).show()
             return
         }
@@ -29,7 +29,7 @@ class LaunchFlow(private val activity: Activity, private val c: AppContainer) {
 
     /** Abre una sola app como ventana flotante. */
     fun startApp(app: AppInfo) {
-        if (c.access.state() == AccessState.NEEDS_PERMISSION) {
+        if (FloatingToolbarService.instance == null) {
             Toast.makeText(activity, R.string.err_no_access, Toast.LENGTH_LONG).show()
             return
         }

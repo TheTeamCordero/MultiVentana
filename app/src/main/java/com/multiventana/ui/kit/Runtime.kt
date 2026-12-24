@@ -65,7 +65,7 @@ class IconLoader(private val pm: PackageManager, density: Float) {
 fun Throwable.toMessage(ctx: Context): String = when (this) {
     is AppError.NoAccess -> ctx.getString(R.string.err_no_access)
     is AppError.NoFocus -> ctx.getString(R.string.err_no_focus)
-    is AppError.Protected -> ctx.getString(R.string.err_protected)
-    is AppError.Shell -> ctx.getString(R.string.err_shell, detail.take(90))
+    is AppError.AlreadyThere -> ctx.getString(R.string.err_already)
+    is AppError.SplitRefused -> ctx.getString(R.string.err_split)
     else -> ctx.getString(R.string.err_generic)
 }

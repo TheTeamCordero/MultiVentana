@@ -1,88 +1,26 @@
 # MultiVentana
 
-Ventanas flotantes, pantalla dividida y varias apps a la vez en Android, controladas desde un **círculo flotante** que se despliega en un panel lateral.
+Abre apps en ventana flotante, pantalla completa o dividida desde una burbuja flotante.
+**Sin ADB, sin root, sin Shizuku y sin Wi-Fi.**
 
-## Funciones
+## Cómo funciona
 
-- **Burbuja flotante** pequeña y arrastrable: se pega como un imán al borde más cercano y se queda ahí hasta que la arrastras; recuerda su posición.
-- **Barra de apps**: arriba 3 recientes y debajo hasta 16 favoritas. Un toque abre la app en ventana flotante; mantener pulsada ofrece pantalla completa o dividida.
-- **Rectángulo de apps**: buscador y todas las apps. El botón de abajo de la tira lo abre y lo cierra; tocar fuera de la interfaz lo cierra todo.
-- **Espacios de trabajo**: guarda y abre varias apps repartidas en pantalla dividida, cuadrícula o ventanas flotantes.
-- **Diagnóstico del teléfono**: dice si el sistema permite ventanas libres o si el fabricante las bloquea.
-- Si la app se cierra sola, la pantalla Inicio enseña el motivo para poder copiarlo.
-- **Conexión robusta**: busca el puerto de la depuración inalámbrica por varias vías y, si no lo encuentra, te deja escribirlo a mano.
-- **Modo seguro**: lista permitida de comandos, confirmación antes de cambiar ajustes del sistema y botón «Deshacer cambios» que restaura los valores originales.
+- Un **servicio de accesibilidad** dibuja la burbuja y abre las apps (no necesita «Mostrar sobre otras apps»).
+- Las ventanas flotantes son las **ventanas libres** de Android, activadas en Opciones de desarrollador.
+- La pantalla dividida usa la acción del sistema de accesibilidad.
 
-## Cómo obtiene los permisos
+## Configuración (una vez)
 
-Sin instalar nada más. El asistente de la pestaña **Inicio → Configurar** guía cuatro pasos, una sola vez:
+1. Activar MultiVentana en Accesibilidad. Si sale «Ajuste restringido»: Información de la app → ⋮ → Permitir ajustes restringidos.
+2. Opciones de desarrollador → «Ventanas de formato libre» y «Forzar actividades a cambiar de tamaño» → reiniciar.
+3. Inicio → «Probar ahora»: mide si la ventana quedó flotante de verdad.
 
-1. Notificaciones.
-2. Mostrar sobre otras apps.
-3. Vincular la **depuración inalámbrica** (la app incluye su propio cliente ADB; el código de vinculación se escribe desde una notificación).
-4. Conectar.
+## Límites
 
-Si tu teléfono tiene **root**, puedes usarlo en su lugar desde el mismo asistente. Tras reiniciar basta con tocar *Conectar* (con Wi-Fi).
-
-## Requisitos
-
-- Android 8.0 o superior.
-- Un sistema que admita multiventana. En Android Go el permiso de superposición se concede desde la app, tras vincular la depuración inalámbrica.
-
-## Instalación
-
-Descarga `MultiVentana.apk` desde [Releases](../../releases) o desde *Actions → última ejecución → Artifacts*.
+- Si el fabricante bloquea las ventanas libres, una app normal no puede forzarlas.
+- Una app ya abierta a pantalla completa puede seguir así hasta cerrarla desde Recientes.
+- No se pueden cerrar ni redimensionar por código las ventanas ya abiertas.
 
 ## Compilar
 
-Requisitos: JDK 17 y Android SDK 34.
-
-```
-./gradlew assembleRelease   # APK en app/build/outputs/apk/release/
-./gradlew test              # pruebas unitarias
-```
-
-Cada *push* genera el APK con GitHub Actions (*Actions → última ejecución → Artifacts*); un tag `v*` lo publica en *Releases*.
-
-### Firma (opcional pero recomendada)
-
-Sin configurar nada, el APK se firma con una clave de depuración **distinta en cada ejecución**, así que para actualizar hay que desinstalar antes. Para que las actualizaciones se instalen encima, crea un keystore una vez y guárdalo en *Settings → Secrets and variables → Actions*:
-
-`KEYSTORE_BASE64` (el .jks en base64), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
-
-### Si GitHub dice que algo no compila
-
-Al «subir archivos» GitHub **no borra** los que ya no existen. Si tienes restos de versiones anteriores, borra la carpeta `app/src` del repositorio y vuelve a subirla entera.
-
-## Seguridad
-
-- Permisos mínimos: ver la lista de apps (`QUERY_ALL_PACKAGES` y, en Xiaomi, «Lista de apps instaladas»), superponerse a otras apps y notificaciones. Nada de almacenamiento ni ubicación. `INTERNET` solo se usa contra `127.0.0.1`.
-- Copias de seguridad y tráfico sin cifrar desactivados (`allowBackup=false`, `usesCleartextTraffic=false`).
-- Servicios y actividad del selector **no exportados**: otras apps no pueden invocarlos.
-- Todos los comandos de shell se construyen con valores internos y entrecomillados (sin entradas del usuario).
-- Las claves ADB viven en el almacenamiento privado de la app.
-- JitPack restringido a grupos `com.github.*` para evitar dependencias suplantadas.
-
-## Arquitectura
-
-```
-domain/   Modelos, puertos (interfaces), estrategias de layout y casos de uso (Kotlin puro)
-data/     ADB integrado, root, control de ventanas, parser de dumpsys, almacenamiento
-di/       Inyección de dependencias manual
-ui/       Pantallas, asistente y selector de apps (vistas por código, sin AndroidX)
-service/  Círculo flotante y servicio de vinculación
-```
-
-SOLID: el dominio depende solo de interfaces; cada layout es una estrategia intercambiable; el método de acceso (ADB o root) se elige en tiempo de ejecución sin tocar la lógica.
-
-## Créditos y licencias
-
-- Cliente ADB: [libadb-android](https://github.com/MuntashirAkon/libadb-android) (GPL-3.0-or-later o Apache-2.0).
-- TLS: [Conscrypt](https://github.com/google/conscrypt) (Apache-2.0).
-- Referencia de ventanas libres: [Taskbar](https://github.com/farmerbb/Taskbar) (Apache-2.0).
-
-## Notas
-
-- El comportamiento de las ventanas libres varía según el fabricante.
-- Algunas apps (banca, DRM) bloquean ser redimensionadas.
-- *Cerrar* detiene el proceso de la app; el launcher y SystemUI están protegidos.
+GitHub Actions (`.github/workflows/build.yml`) genera el APK en cada subida.

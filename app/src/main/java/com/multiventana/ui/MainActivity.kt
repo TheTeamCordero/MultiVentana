@@ -1,6 +1,5 @@
 package com.multiventana.ui
 
-import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -31,7 +30,6 @@ class MainActivity : Activity() {
     private lateinit var content: FrameLayout
     private val tabs = ArrayList<Tab>()
     private var current = -1
-    private var unobserve: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,20 +40,9 @@ class MainActivity : Activity() {
         askPermissions()
     }
 
-    override fun onStart() {
-        super.onStart()
-        unobserve = container.access.observe { runOnUiThread { refreshCurrent() } }
-    }
-
     override fun onDestroy() {
         OpenDialogs.dismissAll()
         super.onDestroy()
-    }
-
-    override fun onStop() {
-        unobserve?.invoke()
-        unobserve = null
-        super.onStop()
     }
 
     override fun onResume() {
@@ -108,18 +95,11 @@ class MainActivity : Activity() {
 
     /** Pide de una vez los permisos de ejecución que la app necesita (cada uno solo si hace falta). */
     private fun askPermissions() {
-        val missing = ArrayList<String>()
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            missing += Manifest.permission.POST_NOTIFICATIONS
-        }
         // Solo existe en Xiaomi/HyperOS/MIUI; en otros teléfonos se ignora.
         val knownHere = runCatching { packageManager.getPermissionInfo(GET_INSTALLED_APPS, 0) }.isSuccess
         if (knownHere && checkSelfPermission(GET_INSTALLED_APPS) != PackageManager.PERMISSION_GRANTED) {
-            missing += GET_INSTALLED_APPS
+            requestPermissions(arrayOf(GET_INSTALLED_APPS), REQUEST_PERMISSIONS)
         }
-        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), REQUEST_PERMISSIONS)
     }
 
     private inner class Tab(iconRes: Int, titleRes: Int, onClick: () -> Unit) {

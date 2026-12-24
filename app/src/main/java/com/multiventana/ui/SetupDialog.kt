@@ -1,51 +1,58 @@
 package com.multiventana.ui
 
-import android.Manifest
 import android.app.Activity
 import android.app.Dialog
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
 import com.multiventana.R
+import com.multiventana.data.system.FreeformSupport
 import com.multiventana.di.AppContainer
-import com.multiventana.domain.port.AccessState
-import com.multiventana.service.PairingService
+import com.multiventana.service.FloatingToolbarService
 import com.multiventana.ui.kit.OpenDialogs
 import com.multiventana.ui.kit.Palette
-import com.multiventana.ui.kit.windowHeightPx
 import com.multiventana.ui.kit.add
 import com.multiventana.ui.kit.button
 import com.multiventana.ui.kit.column
 import com.multiventana.ui.kit.dp
-import com.multiventana.ui.kit.icon
 import com.multiventana.ui.kit.label
 import com.multiventana.ui.kit.row
 import com.multiventana.ui.kit.shape
-import com.multiventana.ui.kit.toMessage
+import com.multiventana.ui.kit.windowHeightPx
 
-/** Asistente de configuración inicial: cada paso muestra si está listo y ofrece su botón. */
-class SetupDialog(private val activity: Activity, private val c: AppContainer) {
+fun Activity.openDeveloperOptions() {
+    val opened = runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }.isSuccess
+    if (!opened) Toast.makeText(this, R.string.dev_options_hint, Toast.LENGTH_LONG).show()
+}
+
+/** Asistente de configuración inicial: cada paso muestra si está listo y ofrece sus botones. */
+class SetupDialog(private val activity: Activity, @Suppress("unused") private val c: AppContainer) {
     private val dialog = Dialog(activity, R.style.Sheet)
     private val body = activity.column()
 
-    private class Step(val title: Int, val desc: Int, val action: Int, val done: () -> Boolean, val run: () -> Unit)
+    private class Step(
+        val title: Int,
+        val desc: Int,
+        val done: () -> Boolean,
+        val actions: List<Pair<Int, () -> Unit>>,
+    )
 
     private val steps = listOf(
-        Step(R.string.step_notif_t, R.string.step_notif_d, R.string.action_allow, ::notificationsOk, ::askNotifications),
-        Step(R.string.step_overlay_t, R.string.step_overlay_d, R.string.action_open, { Settings.canDrawOverlays(activity) }, ::openOverlay),
-        Step(R.string.step_pair_t, R.string.step_pair_d, R.string.action_pair, { c.access.state() != AccessState.NEEDS_PERMISSION }, ::startPairing),
-        Step(R.string.step_connect_t, R.string.step_connect_d, R.string.action_connect, { c.access.state() == AccessState.READY }, ::connect),
+        Step(
+            R.string.step_a11y_t, R.string.step_a11y_d, { FloatingToolbarService.instance != null },
+            listOf(R.string.action_open_a11y to ::openAccessibility, R.string.action_app_info to ::openAppInfo),
+        ),
+        Step(
+            R.string.step_freeform_t, R.string.step_freeform_d, { FreeformSupport.enabled(activity) == true },
+            listOf(R.string.action_dev_options to { activity.openDeveloperOptions() }),
+        ),
     )
 
     fun show() {
@@ -98,85 +105,29 @@ class SetupDialog(private val activity: Activity, private val c: AppContainer) {
             card.add(top)
             card.add(activity.label(activity.getString(step.desc), 13f, Palette.DIM).apply { setLineSpacing(0f, 1.2f) }, t = 8)
             if (!done) {
-                card.add(activity.button(activity.getString(step.action), firstPending) { step.run() }, t = 12)
+                step.actions.forEachIndexed { n, (text, run) ->
+                    card.add(activity.button(activity.getString(text), firstPending && n == 0) { run() }, t = if (n == 0) 12 else 8)
+                }
                 firstPending = false
             }
             body.add(card, b = 10)
         }
-        body.add(rootCard(), b = 10)
     }
 
-    /** Alternativa para teléfonos con root: sin depuración inalámbrica. */
-    private fun rootCard(): View {
-        val card = activity.column().apply {
-            background = shape(Palette.CARD, activity.dp(16).toFloat(), Palette.STROKE, activity.dp(1))
-            setPadding(activity.dp(14), activity.dp(14), activity.dp(14), activity.dp(14))
-        }
-        card.add(activity.label(activity.getString(R.string.root_title), 15f, Palette.TEXT, true))
-        card.add(activity.label(activity.getString(R.string.root_desc), 13f, Palette.DIM), t = 6)
-        val usingRoot = c.prefs.useRoot
-        card.add(
-            activity.button(activity.getString(if (usingRoot) R.string.action_use_adb else R.string.action_use_root), false) {
-                c.prefs.useRoot = !usingRoot
-                if (c.prefs.useRoot) {
-                    c.runner.run({ c.access.connect().getOrThrow() }) { r ->
-                        r.onFailure { Toast.makeText(activity, R.string.root_denied, Toast.LENGTH_LONG).show() }
-                        refresh()
-                    }
-                }
-                refresh()
-            },
-            t = 12,
-        )
-        return card
+    private fun openAccessibility() {
+        runCatching { activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
     }
 
-    private fun notificationsOk() =
-        Build.VERSION.SDK_INT < 33 ||
-            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-
-    private fun askNotifications() {
-        if (Build.VERSION.SDK_INT >= 33) activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-    }
-
-    private fun openOverlay() = activity.requestOverlay()
-
-    private fun startPairing() {
-        if (!notificationsOk()) {
-            Toast.makeText(activity, R.string.pair_need_notif, Toast.LENGTH_LONG).show()
-            return
-        }
-        PairingService.start(activity)
-        val opened = runCatching {
-            activity.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
-        }.isSuccess
-        if (!opened) Toast.makeText(activity, R.string.dev_options_hint, Toast.LENGTH_LONG).show()
-    }
-
-    private fun connect() {
-        c.runner.run({ c.access.connect().getOrThrow() }) { r ->
-            r.onSuccess { Toast.makeText(activity, R.string.connect_ok, Toast.LENGTH_SHORT).show() }
-            r.onFailure {
-                val why = c.access.lastError() ?: it.message ?: "?"
-                PortDialog.show(activity, activity.getString(R.string.connect_fail_fmt, why)) { port -> connectToPort(port) }
-            }
-            refresh()
-        }
-    }
-
-    private fun connectToPort(port: Int) {
-        c.runner.run({ c.access.connectToPort(port).getOrThrow() }) { r ->
-            r.onSuccess { Toast.makeText(activity, R.string.connect_ok, Toast.LENGTH_SHORT).show() }
-            r.onFailure {
-                val why = c.access.lastError() ?: it.message ?: "?"
-                Toast.makeText(activity, activity.getString(R.string.connect_fail_fmt, why), Toast.LENGTH_LONG).show()
-            }
-            refresh()
+    private fun openAppInfo() {
+        runCatching {
+            activity.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")),
+            )
         }
     }
 
     companion object {
-        /** Instancia visible, para refrescarla cuando cambia un permiso o la conexión. */
+        /** Instancia visible, para refrescarla al volver de los ajustes del sistema. */
         @Volatile
         var current: SetupDialog? = null
             private set

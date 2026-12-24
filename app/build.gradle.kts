@@ -20,7 +20,7 @@ android {
         targetSdk = 34
         // En GitHub Actions cada ejecución sube el número de versión (permite actualizar encima).
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = System.getenv("MV_VERSION")?.takeIf { it.isNotBlank() } ?: "1.0.9"
+        versionName = System.getenv("MV_VERSION")?.takeIf { it.isNotBlank() } ?: "1.1.0"
         // Solo ARM (todos los móviles actuales): APK mucho más pequeño.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -70,9 +70,5 @@ android {
 }
 
 dependencies {
-    // Cliente ADB integrado (GPL-3.0-or-later o Apache-2.0) + TLS 1.3 para la vinculación.
-    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
-    implementation("org.conscrypt:conscrypt-android:2.5.3")
-
     testImplementation("junit:junit:4.13.2")
 }

@@ -1,19 +1,14 @@
 package com.multiventana.service
 
+import android.accessibilityservice.AccessibilityService
 import android.animation.ValueAnimator
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
-import android.app.Service
+import android.content.res.Configuration
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityEvent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
-import android.graphics.drawable.Icon
-import android.os.Build
 import android.os.Handler
-import android.os.IBinder
 import android.os.Looper
 import android.view.Gravity
 import android.view.KeyEvent
@@ -29,8 +24,12 @@ import com.multiventana.ui.kit.Palette
 import com.multiventana.R
 import com.multiventana.di.App
 import com.multiventana.di.AppContainer
+import com.multiventana.domain.model.AppError
 import com.multiventana.domain.model.AppInfo
-import com.multiventana.domain.port.AccessState
+import com.multiventana.domain.model.Bounds
+import com.multiventana.domain.usecase.RecentList
+import com.multiventana.domain.usecase.WindowCheck
+import com.multiventana.domain.usecase.WindowResult
 import com.multiventana.domain.usecase.StripBuilder
 import com.multiventana.ui.bar.AppsPanelView
 import com.multiventana.ui.bar.SideBarView
@@ -43,8 +42,12 @@ import kotlin.math.hypot
  * Burbuja pequeña y arrastrable (esquema 3) que despliega la tira de apps (esquema 2):
  * recientes arriba, favoritas abajo y un botón que abre/cierra el rectángulo con buscador (esquema 1).
  * Tocar fuera de la interfaz la cierra.
+ *
+ * Es un servicio de accesibilidad: así dibuja encima de otras apps sin el permiso de superposición
+ * (bloqueado en Android Go), puede abrir apps desde segundo plano y pedir la pantalla dividida.
+ * No lee ni guarda lo que hay escrito en pantalla: solo qué app está delante y el tamaño de su ventana.
  */
-class FloatingToolbarService : Service() {
+class FloatingToolbarService : AccessibilityService() {
 
     private enum class Mode { COLLAPSED, BAR, PANEL }
 
@@ -68,47 +71,85 @@ class FloatingToolbarService : Service() {
     private var restoreY = 0
     private var attached = false
     private var catalog: Catalog? = null
-    private var refreshing = false
-    private var runningNow: Set<String> = emptySet()
-    private var recentsCache: List<AppInfo> = emptyList()
+    private var recentPackages: List<String> = emptyList()
+    private var foreground: String? = null
     private var raised = false
     private var bubbleVertical = true
     private var snapAnimator: ValueAnimator? = null
 
-    private val poll = object : Runnable {
-        override fun run() {
-            if (mode == Mode.COLLAPSED) return
-            refreshStrip()
-            handler.postDelayed(this, POLL_MS)
-        }
-    }
-
-    override fun onBind(intent: Intent?): IBinder? = null
-
-    override fun onCreate() {
-        super.onCreate()
+    override fun onServiceConnected() {
+        super.onServiceConnected()
         container = (application as App).container
         wm = getSystemService(WindowManager::class.java)
-        startAsForeground()
-        buildViews()
-        attachOverlay()
+        recentPackages = getSharedPreferences(POS_PREFS, MODE_PRIVATE).getString(KEY_RECENTS, "")
+            .orEmpty().split('\n').filter { it.isNotEmpty() }
+        instance = this
         loadCatalog()
-        running = true
+        if (container.prefs.showBubble) showBar()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) stopSelf()
-        return START_NOT_STICKY
+    override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        // Solo cuentan las apps de la lista: teclado, avisos y sistema no.
+        val known = catalog ?: return
+        if (pkg in known.hidden) {
+            if (pkg != packageName && pkg != "com.android.systemui" && pkg != "android") foreground = null
+            return
+        }
+        if (pkg !in known.byPackage) return
+        foreground = pkg
+        if (recentPackages.firstOrNull() == pkg) return
+        recentPackages = RecentList.push(recentPackages, pkg)
+        getSharedPreferences(POS_PREFS, MODE_PRIVATE).edit()
+            .putString(KEY_RECENTS, recentPackages.joinToString("\n")).apply()
+        if (mode != Mode.COLLAPSED) updateStrip()
+    }
+
+    override fun onInterrupt() = Unit
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        shutdown()
+        return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
-        running = false
-        handler.removeCallbacksAndMessages(null)
-        snapAnimator?.cancel()
-        if (attached) closeMenu()
-        if (attached) runCatching { wm.removeView(row) }
-        attached = false
+        shutdown()
         super.onDestroy()
+    }
+
+    private fun shutdown() {
+        if (instance === this) instance = null
+        handler.removeCallbacksAndMessages(null)
+        hideBar()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!attached) return
+        // Al girar cambian las medidas: se reconstruye la barra.
+        hideBar()
+        showBar()
+    }
+
+    fun showBar() {
+        if (attached) return
+        mode = Mode.COLLAPSED
+        buildViews()
+        attachOverlay()
+        catalog?.let { panel.setApps(it.apps) }
+    }
+
+    fun hideBar() {
+        if (!attached) return
+        snapAnimator?.cancel()
+        closeMenu()
+        editing = false
+        raised = false
+        runCatching { wm.removeView(row) }
+        row.removeAllViews()
+        attached = false
+        mode = Mode.COLLAPSED
     }
 
     // ── Construcción ─────────────────────────────────────────────────────
@@ -125,7 +166,7 @@ class FloatingToolbarService : Service() {
             container.iconLoader,
             (area.height * MAX_BAR_FRACTION).toInt(),
             DragListener({ mode == Mode.BAR }) { onHandleTap() },
-            { app, isRunning -> onBarApp(app, isRunning) },
+            { app, _ -> onBarApp(app) },
             { togglePanel() },
         )
         panel = AppsPanelView(
@@ -163,7 +204,7 @@ class FloatingToolbarService : Service() {
         params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         )
@@ -233,13 +274,9 @@ class FloatingToolbarService : Service() {
         if (previous == Mode.PANEL) leavePanel()
         if (next != Mode.COLLAPSED) snapAnimator?.cancel()
         mode = next
-        if (next == Mode.COLLAPSED) {
-            handler.removeCallbacks(poll)
-        } else if (next == Mode.BAR && previous == Mode.COLLAPSED) {
+        if (next == Mode.BAR && previous == Mode.COLLAPSED) {
             if (catalog?.apps.isNullOrEmpty()) loadCatalog()
             updateStrip()
-            handler.removeCallbacks(poll)
-            handler.post(poll)
         }
         render()
         if (next == Mode.COLLAPSED) row.post { snapToEdge() }
@@ -348,9 +385,9 @@ class FloatingToolbarService : Service() {
 
     // ── Acciones ─────────────────────────────────────────────────────────
 
-    private fun onBarApp(app: AppInfo, isRunning: Boolean) {
+    private fun onBarApp(app: AppInfo) {
         setMode(Mode.COLLAPSED)
-        if (isRunning) bringToFront(app) else launch(app)
+        launch(app)
     }
 
     private fun closeMenu() {
@@ -374,7 +411,7 @@ class FloatingToolbarService : Service() {
             item.setOnClickListener {
                 closeMenu()
                 setMode(Mode.COLLAPSED)
-                background { if (split) container.modes.split(app) else container.modes.fullscreen(app) }
+                if (split) split(app) else background { container.windows.launchFullscreen(app).getOrThrow() }
             }
             box.addView(item, android.widget.LinearLayout.LayoutParams(dp(110), -2))
         }
@@ -384,7 +421,7 @@ class FloatingToolbarService : Service() {
         val at = IntArray(2).also { anchor.getLocationOnScreen(it) }
         val area = container.screen.usableBounds()
         val lp = WindowManager.LayoutParams(
-            -2, -2, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            -2, -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             android.graphics.PixelFormat.TRANSLUCENT,
         )
@@ -399,7 +436,7 @@ class FloatingToolbarService : Service() {
     private fun onPanelApp(app: AppInfo) {
         if (editing) return toggleFavorite(app)
         setMode(Mode.COLLAPSED)
-        if (app.packageName in runningNow) bringToFront(app) else launch(app)
+        launch(app)
     }
 
     private fun onEditFavorites() = showEditing(!editing)
@@ -427,15 +464,52 @@ class FloatingToolbarService : Service() {
     }
 
     private fun launch(app: AppInfo) {
-        // Android Go no tiene ventanas libres: la burbuja sirve como cambiador rápido de apps.
         // Toques repetidos mientras el teléfono está ocupado no abren la app varias veces.
         val time = android.os.SystemClock.elapsedRealtime()
-        if (lastLaunch.first == app.packageName && time - lastLaunch.second < 3_000) return
+        if (lastLaunch.first == app.packageName && time - lastLaunch.second < 1_500) return
         lastLaunch = app.packageName to time
         background { container.launchApp(app).getOrThrow() }
     }
 
-    private fun bringToFront(app: AppInfo) = background { container.windows.bringToFront(app).getOrThrow() }
+    /**
+     * La app que está delante queda en una mitad y [app] se abre en la otra. El sistema decide si
+     * lo permite; no se reintenta, para que nada se abra solo.
+     */
+    private fun split(app: AppInfo) {
+        val current = foreground
+        val problem = when (current) {
+            null -> AppError.NoFocus
+            app.packageName -> AppError.AlreadyThere
+            else -> null
+        }
+        if (problem != null) return toast(problem.toMessage(this))
+        if (!performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)) return toast(AppError.SplitRefused.toMessage(this))
+        handler.postDelayed({ background { container.windows.launchAdjacent(app).getOrThrow() } }, SPLIT_SETTLE_MS)
+    }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
+    // ── Prueba de ventana ────────────────────────────────────────────────
+
+    /**
+     * Abre [app] como ventana flotante y, pasados unos segundos, MIDE la ventana que apareció.
+     * Así el informe dice lo que pasó de verdad y no lo que el teléfono declara.
+     */
+    fun testWindow(app: AppInfo, done: (WindowResult, Bounds?, Bounds, String?) -> Unit) {
+        val screen = container.screen.usableBounds()
+        val error = container.launchApp(app).exceptionOrNull()
+        handler.postDelayed({
+            val found = windowOf(app.packageName)
+            done(WindowCheck.evaluate(found, screen), found, screen, error?.toString())
+        }, TEST_WAIT_MS)
+    }
+
+    private fun windowOf(pkg: String): Bounds? {
+        val match = windows.firstOrNull { it.root?.packageName?.toString() == pkg } ?: return null
+        val r = Rect()
+        match.getBoundsInScreen(r)
+        return Bounds(r.left, r.top, r.right, r.bottom)
+    }
 
     private fun background(work: () -> Unit) {
         val asked = android.os.SystemClock.elapsedRealtime()
@@ -454,30 +528,19 @@ class FloatingToolbarService : Service() {
             result.onSuccess {
                 catalog = it
                 if (it.apps.isEmpty()) Toast.makeText(this, R.string.apps_hidden_hint, Toast.LENGTH_LONG).show()
-                panel.setApps(it.apps)
-                refreshStrip()
+                if (attached) {
+                    panel.setApps(it.apps)
+                    updateStrip()
+                }
             }
         }
     }
 
     private fun updateStrip() {
-        sidebar.setContent(StripBuilder.build(container.favorites.all(), recentsCache), runningNow)
-    }
-
-    /** Consulta las apps abiertas y recientes. Solo con acceso listo: no debe provocar reconexiones en bucle. */
-    private fun refreshStrip() {
-        val known = catalog ?: return
-        if (refreshing || mode == Mode.COLLAPSED) return
-        if (container.access.state() != AccessState.READY) return
-        refreshing = true
-        container.runner.run({ container.listRecent(known.byPackage, known.hidden, SCAN_LIMIT) }) { result ->
-            refreshing = false
-            result.onSuccess {
-                recentsCache = it.apps
-                runningNow = it.running
-                if (mode != Mode.COLLAPSED) updateStrip()
-            }
-        }
+        if (!attached) return
+        val known = catalog
+        val recents = recentPackages.mapNotNull { known?.byPackage?.get(it) }
+        sidebar.setContent(StripBuilder.build(container.favorites.all(), recents), emptySet())
     }
 
     // ── Gestos ───────────────────────────────────────────────────────────
@@ -555,45 +618,21 @@ class FloatingToolbarService : Service() {
         getSharedPreferences(POS_PREFS, MODE_PRIVATE).edit().putInt(KEY_X, params.x).putInt(KEY_Y, params.y).apply()
     }
 
-    // ── Notificación de primer plano ─────────────────────────────────────
-
-    private fun startAsForeground() {
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, getString(R.string.notif_channel), NotificationManager.IMPORTANCE_MIN),
-        )
-        val stop = PendingIntent.getService(
-            this, 0, Intent(this, FloatingToolbarService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE,
-        )
-        val notification = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_apps)
-            .setContentTitle(getString(R.string.toolbar_title))
-            .setContentText(getString(R.string.notif_text))
-            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_close), getString(R.string.notif_stop), stop).build())
-            .setOngoing(true)
-            .build()
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIF_ID, notification)
-        }
-    }
-
     companion object {
+        /** El servicio activo, o null si el usuario no lo ha activado en Accesibilidad. */
         @Volatile
-        var running = false
+        var instance: FloatingToolbarService? = null
             private set
 
-        private const val CHANNEL = "toolbar"
-        private const val NOTIF_ID = 42
-        private const val ACTION_STOP = "com.multiventana.STOP"
         private const val POS_PREFS = "bar"
         private const val KEY_X = "x"
         private const val KEY_Y = "y"
+        private const val KEY_RECENTS = "recents"
         private const val BUBBLE_LONG_DP = 58
         private const val BUBBLE_SHORT_DP = 24
         private const val SNAP_MS = 160L
+        private const val SPLIT_SETTLE_MS = 900L
+        private const val TEST_WAIT_MS = 2_500L
         private const val BASE_FLAGS =
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         private const val SIDEBAR_WIDTH_DP = 60
@@ -601,15 +640,5 @@ class FloatingToolbarService : Service() {
         private const val PANEL_HEIGHT_DP = 470
         private const val MAX_PANEL_FRACTION = 0.62f
         private const val MAX_BAR_FRACTION = 0.8f
-        private const val SCAN_LIMIT = 12
-        private const val POLL_MS = 8_000L
-
-        fun start(ctx: Context) {
-            ctx.startForegroundService(Intent(ctx, FloatingToolbarService::class.java))
-        }
-
-        fun stop(ctx: Context) {
-            ctx.stopService(Intent(ctx, FloatingToolbarService::class.java))
-        }
     }
 }

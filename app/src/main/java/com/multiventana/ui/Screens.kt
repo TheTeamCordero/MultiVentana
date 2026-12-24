@@ -1,9 +1,7 @@
 package com.multiventana.ui
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Intent
-import android.net.Uri
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -20,27 +18,23 @@ import android.content.res.ColorStateList
 import com.multiventana.R
 import com.multiventana.di.App
 import com.multiventana.di.AppContainer
-import com.multiventana.domain.model.AppError
+import com.multiventana.data.system.FreeformSupport
+import com.multiventana.domain.usecase.WindowResult
 import com.multiventana.domain.model.LayoutSpec
 import com.multiventana.domain.model.LayoutType
 import com.multiventana.domain.model.SplitOrientation
-import com.multiventana.domain.model.SystemFlag
-import com.multiventana.domain.model.Verdict
 import com.multiventana.domain.model.Workspace
-import com.multiventana.domain.port.AccessState
 import com.multiventana.service.FloatingToolbarService
 import com.multiventana.ui.kit.Palette
 import com.multiventana.ui.kit.add
 import com.multiventana.ui.kit.button
 import com.multiventana.ui.kit.column
 import com.multiventana.ui.kit.dp
-import com.multiventana.ui.kit.enabledLook
 import com.multiventana.ui.kit.icon
 import com.multiventana.ui.kit.label
 import com.multiventana.ui.kit.pressable
 import com.multiventana.ui.kit.row
 import com.multiventana.ui.kit.shape
-import com.multiventana.ui.kit.toMessage
 
 interface Screen {
     val root: View
@@ -78,7 +72,6 @@ class HomeScreen(private val activity: Activity, private val c: AppContainer) : 
     private lateinit var favRow: LinearLayout
     private val flow = LaunchFlow(activity, c)
     private var lastRaw = ""
-    private var lastState = AccessState.NOT_RUNNING
 
     override val root: View = build()
 
@@ -100,7 +93,7 @@ class HomeScreen(private val activity: Activity, private val c: AppContainer) : 
         texts.add(statusSub, t = 2)
         top.add(texts, 0, WRAP_CONTENT, 1f)
         status.add(top)
-        statusBtn = a.button("", true) { onStatusAction() }
+        statusBtn = a.button("", true) { SetupDialog(activity, c).show() }
         status.add(statusBtn, t = 14)
         col.add(status, b = 12)
 
@@ -167,42 +160,56 @@ class HomeScreen(private val activity: Activity, private val c: AppContainer) : 
         return card
     }
 
+    /** Abre los Ajustes del teléfono como ventana flotante y mide lo que pasó de verdad. */
     private fun runDiagnosis() {
         java.io.File(activity.filesDir, App.CRASH_FILE).delete()
-        if (c.access.state() == AccessState.NEEDS_PERMISSION) {
+        val service = FloatingToolbarService.instance
+        if (service == null) {
             Toast.makeText(activity, R.string.err_no_access, Toast.LENGTH_LONG).show()
             return
         }
-        diagText.setText(R.string.diag_running)
-        c.runner.run({
-            // Si la conexión aún no estaba lista (justo al abrir la app), se intenta primero.
-            if (c.access.state() != AccessState.READY) c.access.connect().getOrThrow()
-            c.inspector.inspect().getOrThrow()
-        }) { r ->
-            r.onSuccess { ins ->
-                val rep = ins.report
-                lastRaw = ins.raw
-                diagRaw.text = ins.raw
-                diagRaw.visibility = View.VISIBLE
-                diagCopy.visibility = View.VISIBLE
-                val message = when (rep.verdict) {
-                    Verdict.OK -> R.string.verdict_ok
-                    Verdict.NEEDS_FREEFORM -> R.string.verdict_freeform
-                    Verdict.BLOCKED_LOW_RAM -> R.string.verdict_low_ram
-                    Verdict.BLOCKED_NO_MULTIWINDOW -> R.string.verdict_blocked
-                    Verdict.UNKNOWN -> R.string.verdict_unknown
-                }
-                diagText.text = activity.getString(R.string.diag_result, rep.model, rep.android, activity.getString(message))
-            }
-            r.onFailure {
-                val detail = c.access.lastError() ?: (it as? AppError.Shell)?.detail ?: it.message ?: "?"
-                lastRaw = "Fallo del análisis: ${it.javaClass.simpleName}\nMotivo: $detail\nEstado: ${c.access.state()}"
-                diagText.text = activity.getString(R.string.diag_failed)
-                diagRaw.text = lastRaw
-                diagRaw.visibility = View.VISIBLE
-                diagCopy.visibility = View.VISIBLE
-            }
+        val settings = settingsApp()
+        if (settings == null) {
+            Toast.makeText(activity, R.string.err_generic, Toast.LENGTH_LONG).show()
+            return
         }
+        diagText.setText(R.string.diag_running)
+        service.testWindow(settings) { result, window, screen, error ->
+            val message = activity.getString(
+                when (result) {
+                    WindowResult.FLOATING -> R.string.test_ok
+                    WindowResult.NOT_FLOATING -> R.string.test_full
+                    WindowResult.NOT_FOUND -> R.string.test_none
+                },
+            )
+            val freeform = when (FreeformSupport.enabled(activity)) {
+                true -> "activadas"
+                false -> "apagadas"
+                null -> "no se puede leer"
+            }
+            val low = activity.getSystemService(android.app.ActivityManager::class.java).isLowRamDevice
+            lastRaw = listOf(
+                "Teléfono: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
+                "Android: ${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT})",
+                "low_ram: $low",
+                "Ventanas libres: $freeform",
+                "Resultado: $result",
+                "Ventana: ${window ?: "no encontrada"}",
+                "Pantalla: $screen",
+                "App probada: ${settings.component}",
+                "Error: ${error ?: "ninguno"}",
+            ).joinToString("\n")
+            diagText.text = message
+            diagRaw.text = lastRaw
+            diagRaw.visibility = View.VISIBLE
+            diagCopy.visibility = View.VISIBLE
+        }
+    }
+
+    private fun settingsApp(): com.multiventana.domain.model.AppInfo? {
+        val intent = android.content.Intent(Settings.ACTION_SETTINGS)
+        val info = activity.packageManager.resolveActivity(intent, 0)?.activityInfo ?: return null
+        return com.multiventana.domain.model.AppInfo("Ajustes", info.packageName, "${info.packageName}/${info.name}")
     }
 
     private fun copyReport() {
@@ -230,54 +237,18 @@ class HomeScreen(private val activity: Activity, private val c: AppContainer) : 
         }
     }
 
-    private fun onStatusAction() {
-        when (lastState) {
-            AccessState.NEEDS_PERMISSION -> SetupDialog(activity, c).show()
-            AccessState.NOT_RUNNING -> {
-                statusBtn.enabledLook(false)
-                c.runner.run({ c.access.connect().getOrThrow() }) { r ->
-                    statusBtn.enabledLook(true)
-                    r.onFailure {
-                        val why = c.access.lastError() ?: it.message ?: "?"
-                        PortDialog.show(activity, activity.getString(R.string.connect_fail_fmt, why)) { port -> connectToPort(port) }
-                    }
-                    onShow()
-                }
-            }
-            AccessState.READY -> Unit
-        }
-    }
-
-    private fun connectToPort(port: Int) {
-        statusBtn.enabledLook(false)
-        c.runner.run({ c.access.connectToPort(port).getOrThrow() }) { r ->
-            statusBtn.enabledLook(true)
-            r.onFailure {
-                val why = c.access.lastError() ?: it.message ?: "?"
-                Toast.makeText(activity, activity.getString(R.string.connect_fail_fmt, why), Toast.LENGTH_LONG).show()
-            }
-            onShow()
-        }
-    }
-
     override fun onShow() {
-        lastState = c.access.state()
+        val ready = FloatingToolbarService.instance != null
         reloadFavorites()
-        val (color, title, sub, action) = when (lastState) {
-            AccessState.READY -> Quad(Palette.OK, R.string.status_ready, R.string.status_ready_sub, 0)
-            AccessState.NEEDS_PERMISSION -> Quad(Palette.WARN, R.string.status_perm, R.string.status_perm_sub, R.string.action_setup)
-            AccessState.NOT_RUNNING -> Quad(Palette.DANGER, R.string.status_off, R.string.status_off_sub, R.string.action_connect)
-        }
-        dot.background = shape(color, activity.dp(5).toFloat())
-        statusTitle.setText(title)
-        val err = if (lastState == AccessState.READY) null else c.access.lastError()
-        statusSub.text = if (err == null) activity.getString(sub) else "${activity.getString(sub)}\n⚠ $err"
-        statusBtn.visibility = if (action == 0) View.GONE else View.VISIBLE
-        if (action != 0) statusBtn.setText(action)
+        dot.background = shape(if (ready) Palette.OK else Palette.WARN, activity.dp(5).toFloat())
+        statusTitle.setText(if (ready) R.string.status_ready else R.string.status_perm)
+        statusSub.setText(if (ready) R.string.status_ready_sub else R.string.status_perm_sub)
+        statusBtn.visibility = if (ready) View.GONE else View.VISIBLE
+        statusBtn.setText(R.string.action_setup)
 
         showCrashIfAny()
         toolbarSwitch.setOnCheckedChangeListener(null)
-        toolbarSwitch.isChecked = FloatingToolbarService.running
+        toolbarSwitch.isChecked = ready && c.prefs.showBubble
         toolbarSwitch.setOnCheckedChangeListener { _, on -> toggleToolbar(on) }
     }
 
@@ -294,24 +265,20 @@ class HomeScreen(private val activity: Activity, private val c: AppContainer) : 
     }
 
     private fun toggleToolbar(on: Boolean) {
-        if (!on) {
-            FloatingToolbarService.stop(activity)
-            return
-        }
-        if (!Settings.canDrawOverlays(activity)) {
+        val service = FloatingToolbarService.instance
+        if (service == null) {
             toolbarSwitch.isChecked = false
-            activity.requestOverlay()
+            SetupDialog(activity, c).show()
             return
         }
-        FloatingToolbarService.start(activity)
+        c.prefs.showBubble = on
+        if (on) service.showBar() else service.hideBar()
     }
 
     private companion object {
         const val MAX_FAVS_SHOWN = 6
         const val CRASH_MAX_CHARS = 3500
     }
-
-    private data class Quad(val color: Int, val title: Int, val sub: Int, val action: Int)
 }
 
 // ───────────────────────────── ESPACIOS ─────────────────────────────
@@ -392,9 +359,7 @@ class SpacesScreen(private val activity: Activity, private val c: AppContainer) 
 // ───────────────────────────── AJUSTES ─────────────────────────────
 
 class SettingsScreen(private val activity: Activity, private val c: AppContainer) : Screen {
-    private val switches = LinkedHashMap<SystemFlag, Switch>()
     private lateinit var gapLabel: TextView
-    private lateinit var undoButton: TextView
 
     override val root: View = build()
 
@@ -406,15 +371,8 @@ class SettingsScreen(private val activity: Activity, private val c: AppContainer
 
         col.add(a.sectionTitle(a.getString(R.string.section_unlock)), b = 10)
         val card = a.card()
-        flagRow(card, SystemFlag.FREEFORM, R.string.flag_freeform, R.string.flag_freeform_desc)
-        flagRow(card, SystemFlag.FORCE_RESIZABLE, R.string.flag_resizable, R.string.flag_resizable_desc)
-        flagRow(card, SystemFlag.NON_RESIZABLE_MULTI, R.string.flag_nonresizable, R.string.flag_nonresizable_desc)
-        flagRow(card, SystemFlag.LEGACY_FREEFORM, R.string.flag_legacy, R.string.flag_legacy_desc)
-        card.add(a.button(a.getString(R.string.action_unlock_all), true) { setAll(true) }, t = 6)
-        undoButton = a.button(a.getString(R.string.action_undo), false) { confirmUndo() }
-        undoButton.visibility = View.GONE
-        card.add(undoButton, t = 8)
-        card.add(a.label(a.getString(R.string.unlock_note), 12f, Palette.DIM), t = 10)
+        card.add(a.label(a.getString(R.string.unlock_steps), 13f, Palette.DIM).apply { setLineSpacing(0f, 1.25f) })
+        card.add(a.button(a.getString(R.string.action_dev_options), true) { a.openDeveloperOptions() }, t = 12)
         col.add(card, b = 24)
 
         col.add(a.sectionTitle(a.getString(R.string.section_windows)), b = 10)
@@ -447,124 +405,7 @@ class SettingsScreen(private val activity: Activity, private val c: AppContainer
         return a.scroll(col)
     }
 
-    private fun flagRow(parent: LinearLayout, flag: SystemFlag, title: Int, desc: Int) {
-        val a = activity
-        val r = a.row()
-        val t = a.column()
-        t.add(a.label(a.getString(title), 15f, Palette.TEXT, true))
-        t.add(a.label(a.getString(desc), 12f, Palette.DIM), t = 2)
-        r.add(t, 0, WRAP_CONTENT, 1f, r = 12)
-        val sw = Switch(a).also { styleSwitch(it) }
-        switches[flag] = sw
-        r.add(sw, WRAP_CONTENT, WRAP_CONTENT)
-        parent.add(r, b = 16)
-    }
-
-    override fun onShow() {
-        refreshUndo()
-        val ready = c.access.state() == AccessState.READY
-        switches.values.forEach { it.enabledLook(ready) }
-        if (!ready) return
-        c.runner.run({ SystemFlag.values().associateWith { c.unlocker.readRaw(it).getOrThrow() == "1" } }) { r ->
-            r.getOrNull()?.forEach { (flag, on) -> bind(flag, on) }
-        }
-    }
-
-    /** Fija el estado visual sin disparar el listener y lo reconecta. */
-    private fun bind(flag: SystemFlag, on: Boolean) {
-        val sw = switches.getValue(flag)
-        sw.setOnCheckedChangeListener(null)
-        sw.isChecked = on
-        sw.setOnCheckedChangeListener { _, value -> confirmChange(listOf(flag), value) }
-    }
-
-    private fun flagTitle(flag: SystemFlag): Int = when (flag) {
-        SystemFlag.FREEFORM -> R.string.flag_freeform
-        SystemFlag.FORCE_RESIZABLE -> R.string.flag_resizable
-        SystemFlag.NON_RESIZABLE_MULTI -> R.string.flag_nonresizable
-        SystemFlag.LEGACY_FREEFORM -> R.string.flag_legacy
-    }
-
-    /** Ningún cambio en el sistema se hace sin que el usuario lo confirme viendo el valor actual. */
-    private fun confirmChange(flags: List<SystemFlag>, value: Boolean) {
-        val a = activity
-        val message = if (flags.size == 1) {
-            val verb = a.getString(if (value) R.string.verb_on else R.string.verb_off)
-            val now = a.getString(if (value) R.string.state_off else R.string.state_on)
-            a.getString(R.string.confirm_one_fmt, verb, a.getString(flagTitle(flags.first())), now)
-        } else {
-            a.getString(R.string.confirm_all_fmt)
-        }
-        fun cancelled() {
-            // Con un solo interruptor, vuelve a su posición anterior.
-            if (flags.size == 1) bind(flags.first(), !value)
-        }
-        AlertDialog.Builder(a, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(R.string.confirm_title)
-            .setMessage(message)
-            .setPositiveButton(R.string.action_apply) { _, _ -> applyFlags(flags, value) }
-            .setNegativeButton(android.R.string.cancel) { _, _ -> cancelled() }
-            .setOnCancelListener { cancelled() }
-            .show()
-    }
-
-    private fun applyFlags(flags: List<SystemFlag>, value: Boolean) {
-        if (c.access.state() != AccessState.READY) {
-            Toast.makeText(activity, R.string.err_no_access, Toast.LENGTH_LONG).show()
-            onShow()
-            return
-        }
-        c.runner.run({
-            // Copia de los valores originales: solo la primera vez, para poder deshacerlo todo.
-            if (!c.rollback.hasSnapshot()) {
-                c.rollback.save(SystemFlag.values().associateWith { c.unlocker.readRaw(it).getOrThrow() })
-            }
-            flags.forEach { c.unlocker.write(it, value).getOrThrow() }
-        }) { r ->
-            r.onSuccess {
-                flags.forEach { bind(it, value) }
-                Toast.makeText(activity, R.string.unlock_done, Toast.LENGTH_LONG).show()
-            }
-            r.onFailure {
-                Toast.makeText(activity, it.toMessage(activity), Toast.LENGTH_LONG).show()
-                onShow()
-            }
-            refreshUndo()
-        }
-    }
-
-    private fun setAll(value: Boolean) {
-        if (c.access.state() != AccessState.READY) {
-            Toast.makeText(activity, R.string.err_no_access, Toast.LENGTH_LONG).show()
-            return
-        }
-        confirmChange(switches.keys.toList(), value)
-    }
-
-    private fun refreshUndo() {
-        undoButton.visibility = if (c.rollback.hasSnapshot()) View.VISIBLE else View.GONE
-    }
-
-    private fun confirmUndo() {
-        AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(R.string.action_undo)
-            .setMessage(R.string.undo_message)
-            .setPositiveButton(R.string.action_apply) { _, _ -> undo() }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun undo() {
-        c.runner.run({
-            c.rollback.load().forEach { (flag, raw) -> c.unlocker.restore(flag, raw).getOrThrow() }
-            c.rollback.clear()
-        }) { r ->
-            r.onSuccess { Toast.makeText(activity, R.string.undo_done, Toast.LENGTH_LONG).show() }
-            r.onFailure { Toast.makeText(activity, it.toMessage(activity), Toast.LENGTH_LONG).show() }
-            refreshUndo()
-            onShow()
-        }
-    }
+    override fun onShow() = Unit
 
     private companion object {
         const val GAP_MAX_DP = 16

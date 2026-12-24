@@ -1,30 +1,23 @@
 package com.multiventana
 
-import com.multiventana.data.adb.PairingCode
-import com.multiventana.data.system.DumpsysParser
 import com.multiventana.domain.layout.GridLayout
 import com.multiventana.domain.layout.LayoutFactory
 import com.multiventana.domain.layout.PopupLayout
 import com.multiventana.domain.layout.SplitLayout
-import com.multiventana.domain.model.AppError
 import com.multiventana.domain.model.AppInfo
 import com.multiventana.domain.model.Bounds
 import com.multiventana.domain.model.LayoutSpec
 import com.multiventana.domain.model.LayoutType
 import com.multiventana.domain.model.SplitOrientation
-import com.multiventana.domain.model.TaskInfo
-import com.multiventana.domain.model.WindowAction
-import com.multiventana.domain.port.AppRepository
 import com.multiventana.domain.port.ScreenProvider
 import com.multiventana.domain.port.UserPrefs
 import com.multiventana.domain.port.WindowController
-import com.multiventana.domain.usecase.ApplyWindowAction
 import com.multiventana.domain.usecase.LaunchApp
-import com.multiventana.domain.security.CommandPolicy
 import com.multiventana.domain.usecase.LaunchLayout
-import com.multiventana.domain.usecase.ListRecentApps
-import com.multiventana.domain.usecase.ListRunningApps
+import com.multiventana.domain.usecase.RecentList
 import com.multiventana.domain.usecase.StripBuilder
+import com.multiventana.domain.usecase.WindowCheck
+import com.multiventana.domain.usecase.WindowResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -89,76 +82,11 @@ class CoreLogicTest {
         }
     }
 
-    // ── Parser de dumpsys ───────────────────────────────────────────────
-
-    @Test fun parsesStandardTaskWithMode() {
-        val t = DumpsysParser.parseTasks(
-            "  * Task{a1b2c3d #1234 type=standard A=10150:com.example.app U=0 visible=true visibleRequested=true mode=freeform translucent=false sz=1}",
-        )
-        assertEquals(listOf(TaskInfo(1234, "com.example.app", null, "freeform")), t)
-    }
-
-    @Test fun ignoresHomeTasksAndDeduplicates() {
-        val dump = """
-            * Task{ff00 #5 type=home A=1000:com.miui.home U=0 visible=false mode=fullscreen}
-            * Task{ab12 #9 type=standard A=10001:com.a.b U=0 mode=fullscreen}
-            * Task{ab12 #9 type=standard A=10001:com.a.b U=0 mode=fullscreen}
-        """.trimIndent()
-        assertEquals(listOf(9), DumpsysParser.parseTasks(dump).map { it.id })
-    }
-
-    @Test fun parsesAndroid10TaskFormat() {
-        val t = DumpsysParser.parseTasks("* Task{6a1b #3 A=com.x.y U=0 StackId=2 sz=1}")
-        assertEquals(TaskInfo(3, "com.x.y"), t.single())
-    }
-
-    @Test fun parsesFocusedActivity() {
-        val f = DumpsysParser.parseFocused("  topResumedActivity=ActivityRecord{9f8e7d6 u0 com.example.app/.MainActivity t1234}")
-        assertEquals(TaskInfo(1234, "com.example.app", "com.example.app/.MainActivity"), f)
-    }
-
-    @Test fun focusedToleratesTrailingFlagsAndSkipsOtherUsers() {
-        val dump = """
-            mResumedActivity: ActivityRecord{1 u10 com.work.app/.Main t7}
-            mResumedActivity: ActivityRecord{2 u0 com.me.app/com.me.app.Inner${'$'}A t8 f}
-        """.trimIndent()
-        assertEquals("com.me.app/com.me.app.Inner${'$'}A", DumpsysParser.parseFocused(dump)?.component)
-    }
-
-    @Test fun focusedIsNullWhenAbsent() = assertNull(DumpsysParser.parseFocused("nada"))
-
-    // ── Diagnóstico del equipo ──────────────────────────────────────────
-
-    @Test fun goEditionWithMultiWindowOffIsBlockedByLowRam() {
-        val r = com.multiventana.data.system.DeviceReportParser.parse(
-            "model=Infinix X6725\nandroid=15\nlowram=true\n  mSupportsMultiWindow=false\n  mSupportsFreeformWindowManagement=false",
-        )
-        assertEquals("Infinix X6725", r.model)
-        assertEquals(com.multiventana.domain.model.Verdict.BLOCKED_LOW_RAM, r.verdict)
-    }
-
-    @Test fun multiWindowOnButFreeformOffNeedsFreeform() {
-        val r = com.multiventana.data.system.DeviceReportParser.parse(
-            "model=X\nandroid=15\nlowram=\nmSupportsMultiWindow=true\nmSupportsFreeformWindowManagement=false",
-        )
-        assertEquals(com.multiventana.domain.model.Verdict.NEEDS_FREEFORM, r.verdict)
-    }
-
-    @Test fun fullySupportedIsOkAndMissingDataIsUnknown() {
-        val ok = com.multiventana.data.system.DeviceReportParser.parse("mSupportsMultiWindow=true\nmSupportsFreeformWindowManagement=true")
-        assertEquals(com.multiventana.domain.model.Verdict.OK, ok.verdict)
-        assertEquals(com.multiventana.domain.model.Verdict.UNKNOWN, com.multiventana.data.system.DeviceReportParser.parse("").verdict)
-    }
-
     // ── Casos de uso con dobles de prueba ───────────────────────────────
 
-    private class FakeWindows(var focus: TaskInfo? = null) : WindowController {
+    private class FakeWindows : WindowController {
         val log = mutableListOf<String>()
         override fun launchFreeform(app: AppInfo, bounds: Bounds?) = Result.success(Unit).also { log += "launch ${app.packageName} $bounds" }
-        override fun focusedTask() = focus
-        override fun place(task: TaskInfo, bounds: Bounds) = Result.success(Unit).also { log += "place ${task.id} $bounds" }
-        override fun setFullscreen(task: TaskInfo) = Result.success(Unit).also { log += "full ${task.id}" }
-        override fun close(task: TaskInfo) = Result.success(Unit).also { log += "close ${task.id}" }
     }
 
     private val fakeScreen = object : ScreenProvider {
@@ -168,13 +96,8 @@ class CoreLogicTest {
     private val fakePrefs = object : UserPrefs {
         override var popupScale = 0.5f
         override var gapDp = 10
-        override var useRoot = false
+        override var showBubble = true
     }
-    private val fakeApps = object : AppRepository {
-        override fun launchableApps() = emptyList<AppInfo>()
-        override fun protectedPackages() = setOf("com.home")
-    }
-
     @Test fun launchLayoutOpensEachAppInItsCell() {
         val w = FakeWindows()
         val apps = listOf(AppInfo("A", "a", "a/.M"), AppInfo("B", "b", "b/.M"))
@@ -184,36 +107,6 @@ class CoreLogicTest {
         assertEquals("launch b Bounds(left=0, top=1010, right=1010, bottom=2010)", w.log[1])
     }
 
-    @Test fun actionSplitBottomUsesLowerHalf() {
-        val w = FakeWindows(TaskInfo(7, "com.app", "com.app/.M"))
-        ApplyWindowAction(w, fakeScreen, LayoutFactory(), fakePrefs, fakeApps)(WindowAction.SPLIT_BOTTOM).getOrThrow()
-        assertEquals("place 7 Bounds(left=0, top=1005, right=1010, bottom=2010)", w.log.single())
-    }
-
-    @Test fun actionRefusesProtectedAndMissingFocus() {
-        val protectedResult = ApplyWindowAction(FakeWindows(TaskInfo(1, "com.home", "com.home/.L")), fakeScreen, LayoutFactory(), fakePrefs, fakeApps)(WindowAction.CLOSE)
-        assertTrue(protectedResult.exceptionOrNull() is AppError.Protected)
-        val noFocus = ApplyWindowAction(FakeWindows(null), fakeScreen, LayoutFactory(), fakePrefs, fakeApps)(WindowAction.CLOSE)
-        assertTrue(noFocus.exceptionOrNull() is AppError.NoFocus)
-    }
-}
-
-class SelfSignedCertTest {
-    @Test fun certificateParsesAndVerifiesAgainstItsOwnKey() {
-        val gen = java.security.KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }
-        val pair = gen.generateKeyPair()
-        val cert = com.multiventana.data.adb.SelfSignedCert.create(pair, "MultiVentana") as java.security.cert.X509Certificate
-        cert.verify(pair.public) // lanza excepción si la firma no es válida
-        cert.checkValidity()
-        assertEquals("CN=MultiVentana", cert.subjectX500Principal.name)
-        assertEquals(pair.public, cert.publicKey)
-    }
-
-    @Test fun oidEncodingMatchesKnownBytes() {
-        // 1.2.840.113549.1.1.11 = 2A 86 48 86 F7 0D 01 01 0B
-        val expected = byteArrayOf(0x06, 0x09, 0x2A, 0x86.toByte(), 0x48, 0x86.toByte(), 0xF7.toByte(), 0x0D, 0x01, 0x01, 0x0B)
-        assertTrue(expected.contentEquals(com.multiventana.data.adb.Der.oid("1.2.840.113549.1.1.11")))
-    }
 }
 
 class LaunchAppTest {
@@ -223,10 +116,6 @@ class LaunchAppTest {
         val opened = mutableListOf<Bounds?>()
         val windows = object : WindowController {
             override fun launchFreeform(app: AppInfo, bounds: Bounds?) = Result.success(Unit).also { opened += bounds }
-            override fun focusedTask() = null
-            override fun place(task: TaskInfo, bounds: Bounds) = Result.success(Unit)
-            override fun setFullscreen(task: TaskInfo) = Result.success(Unit)
-            override fun close(task: TaskInfo) = Result.success(Unit)
         }
         val screen = object : ScreenProvider {
             override fun usableBounds() = area
@@ -235,89 +124,13 @@ class LaunchAppTest {
         val prefs = object : UserPrefs {
             override var popupScale = 0.6f
             override var gapDp = 10
-            override var useRoot = false
+            override var showBubble = true
         }
         val launch = LaunchApp(windows, screen, LayoutFactory(), prefs)
         repeat(5) { launch(AppInfo("A", "a", "a/.M")).getOrThrow() }
         assertEquals(5, opened.size)
         assertTrue(opened[1]!!.left > opened[0]!!.left) // se desplaza
         assertEquals(opened[0], opened[4]) // a la quinta vuelve a la primera posición
-    }
-}
-
-class PairingCodeTest {
-    @Test fun plainCode() = assertEquals("123456" to null, PairingCode.parse(" 123456 "))
-
-    @Test fun codeWithPortAfterSpaceOrColon() {
-        assertEquals("123456" to 40001, PairingCode.parse("123456 40001"))
-        assertEquals("123456" to 40001, PairingCode.parse("123456:40001"))
-    }
-
-    @Test fun unknownTextIsPassedThroughWithoutPort() = assertEquals("abc" to null, PairingCode.parse("abc"))
-}
-
-class ListRunningAppsTest {
-    private fun app(p: String) = AppInfo(p, p, "$p/.Main")
-
-    @Test fun keepsOrderAndSkipsHiddenUnknownAndDuplicates() {
-        val windows = object : WindowController {
-            override fun launchFreeform(app: AppInfo, bounds: Bounds?) = Result.success(Unit)
-            override fun focusedTask(): TaskInfo? = null
-            override fun place(task: TaskInfo, bounds: Bounds) = Result.success(Unit)
-            override fun setFullscreen(task: TaskInfo) = Result.success(Unit)
-            override fun close(task: TaskInfo) = Result.success(Unit)
-            override fun runningTasks() = listOf(
-                TaskInfo(1, "a"), TaskInfo(2, "home"), TaskInfo(3, "unknown"), TaskInfo(4, "a"), TaskInfo(5, "b"),
-            )
-        }
-        val known = listOf(app("a"), app("b"), app("home")).associateBy { it.packageName }
-        val result = ListRunningApps(windows)(known, setOf("home"), 5)
-        assertEquals(listOf("a", "b"), result.map { it.packageName })
-    }
-
-    @Test fun respectsLimit() {
-        val windows = object : WindowController {
-            override fun launchFreeform(app: AppInfo, bounds: Bounds?) = Result.success(Unit)
-            override fun focusedTask(): TaskInfo? = null
-            override fun place(task: TaskInfo, bounds: Bounds) = Result.success(Unit)
-            override fun setFullscreen(task: TaskInfo) = Result.success(Unit)
-            override fun close(task: TaskInfo) = Result.success(Unit)
-            override fun runningTasks() = listOf(TaskInfo(1, "a"), TaskInfo(2, "b"), TaskInfo(3, "c"))
-        }
-        val known = listOf(app("a"), app("b"), app("c")).associateBy { it.packageName }
-        assertEquals(2, ListRunningApps(windows)(known, emptySet(), 2).size)
-    }
-}
-
-class CommandPolicyTest {
-    @Test fun allowsReadAndApprovedCommands() {
-        listOf(
-            "am start -n 'a.b/.C' -a android.intent.action.MAIN -c android.intent.category.LAUNCHER --windowingMode 5 --display 0 -f 0x10020000",
-            "am task resize 12 10 20 300 400",
-            "dumpsys activity activities | grep -E 'Task\\{'",
-            "settings get global enable_freeform_support",
-            "settings put global enable_freeform_support 1",
-            "settings delete global force_resizable_activities",
-            "am force-stop 'com.example.app'",
-            "echo model=\$(getprop ro.product.model); pm list features | grep -E 'freeform'",
-        ).forEach { assertTrue(it, CommandPolicy.isAllowed(it)) }
-    }
-
-    @Test fun blocksDestructiveOrUnknownCommands() {
-        listOf(
-            "rm -rf /sdcard",
-            "reboot bootloader",
-            "echo hi; rm -r /data",
-            "pm uninstall com.x",
-            "pm disable-user com.android.systemui",
-            "settings put global adb_enabled 0",
-            "settings put global enable_freeform_support 1; reboot",
-            "setprop ro.x 1",
-            "su -c id",
-            "wipe data",
-            "cat /etc/passwd",
-            "am force-stop 'x; reboot'",
-        ).forEach { assertFalse(it, CommandPolicy.isAllowed(it)) }
     }
 }
 
@@ -343,22 +156,24 @@ class StripBuilderTest {
     }
 }
 
-class ListRecentAppsTest {
-    private fun app(p: String) = AppInfo(p, p, "$p/.Main")
+class RecentListTest {
+    @Test fun newestFirstWithoutDuplicates() =
+        assertEquals(listOf("b", "a", "c"), RecentList.push(listOf("a", "b", "c"), "b"))
 
-    @Test fun runningFirstThenRecentsWithoutDuplicatesOrHidden() {
-        val windows = object : WindowController {
-            override fun launchFreeform(app: AppInfo, bounds: Bounds?) = Result.success(Unit)
-            override fun focusedTask(): TaskInfo? = null
-            override fun place(task: TaskInfo, bounds: Bounds) = Result.success(Unit)
-            override fun setFullscreen(task: TaskInfo) = Result.success(Unit)
-            override fun close(task: TaskInfo) = Result.success(Unit)
-            override fun runningTasks() = listOf(TaskInfo(1, "b"), TaskInfo(2, "home"))
-            override fun recentTasks() = listOf(TaskInfo(3, "a"), TaskInfo(4, "b"), TaskInfo(5, "unknown"))
-        }
-        val known = listOf(app("a"), app("b"), app("home")).associateBy { it.packageName }
-        val result = ListRecentApps(windows)(known, setOf("home"), 6)
-        assertEquals(listOf("b", "a"), result.apps.map { it.packageName })
-        assertEquals(setOf("b", "home"), result.running)
+    @Test fun respectsLimit() =
+        assertEquals(RecentList.LIMIT, (1..40).fold(emptyList<String>()) { l, i -> RecentList.push(l, "p$i") }.size)
+}
+
+class WindowCheckTest {
+    private val screen = Bounds(0, 0, 1000, 2000)
+
+    @Test fun smallWindowIsFloating() =
+        assertEquals(WindowResult.FLOATING, WindowCheck.evaluate(Bounds(150, 300, 850, 1500), screen))
+
+    @Test fun fullScreenAndSplitHalfAreNot() {
+        assertEquals(WindowResult.NOT_FLOATING, WindowCheck.evaluate(screen, screen))
+        assertEquals(WindowResult.NOT_FLOATING, WindowCheck.evaluate(Bounds(0, 0, 1000, 990), screen))
     }
+
+    @Test fun missingWindow() = assertEquals(WindowResult.NOT_FOUND, WindowCheck.evaluate(null, screen))
 }

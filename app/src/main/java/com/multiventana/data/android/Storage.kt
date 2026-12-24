@@ -23,9 +23,9 @@ class SharedPrefsUserPrefs(ctx: Context) : UserPrefs {
         get() = sp.getInt("gap_dp", 6)
         set(v) = sp.edit().putInt("gap_dp", v).apply()
 
-    override var useRoot: Boolean
-        get() = sp.getBoolean("use_root", false)
-        set(v) = sp.edit().putBoolean("use_root", v).apply()
+    override var showBubble: Boolean
+        get() = sp.getBoolean("show_bubble", true)
+        set(v) = sp.edit().putBoolean("show_bubble", v).apply()
 }
 
 /** Apps favoritas del panel flotante (se eligen una sola vez). */
