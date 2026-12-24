@@ -88,6 +88,12 @@ class HomeScreen(private val activity: Activity, private val c: AppContainer) : 
         col.add(a.label(a.getString(R.string.app_name), 26f, Palette.TEXT, true))
         col.add(a.label(a.getString(R.string.home_tagline), 14f, Palette.DIM), t = 4, b = 20)
 
+        if (a.isLowRam()) {
+            col.add(a.button("Modo Go: ventanas que sí funcionan en este teléfono", true) {
+                a.startActivity(Intent(a, GoActivity::class.java))
+            }, b = 12)
+        }
+
         // Estado del acceso
         val status = a.card()
         val top = a.row()
@@ -300,10 +306,7 @@ class HomeScreen(private val activity: Activity, private val c: AppContainer) : 
         }
         if (!Settings.canDrawOverlays(activity)) {
             toolbarSwitch.isChecked = false
-            Toast.makeText(activity, R.string.overlay_permission, Toast.LENGTH_LONG).show()
-            activity.startActivity(
-                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${activity.packageName}")),
-            )
+            activity.requestOverlay()
             return
         }
         FloatingToolbarService.start(activity)

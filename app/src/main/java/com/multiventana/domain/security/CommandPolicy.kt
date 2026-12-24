@@ -27,11 +27,14 @@ object CommandPolicy {
     private val PM_NOT_LIST = Regex("""\bpm\s+(?!list\b)""")
     private val FORCE_STOP = Regex("""am force-stop '?[A-Za-z0-9_.]+'?""")
 
+    private const val GRANT_OVERLAY = "cmd appops set com.multiventana SYSTEM_ALERT_WINDOW allow"
+
     fun isAllowed(command: String): Boolean {
         val c = command.trim()
         if (c.isEmpty() || c.length > MAX_LENGTH) return false
         if (ALLOWED_START.none { c.startsWith(it) }) return false
         if (FORBIDDEN.containsMatchIn(c)) return false
+        if ("appops" in c) return c == GRANT_OVERLAY
         if (PM_NOT_LIST.containsMatchIn(c)) return false
         if (SETTINGS_WRITE_ANY.containsMatchIn(c)) return SETTINGS_WRITE_OK.matches(c)
         if (c.startsWith("am force-stop ")) return FORCE_STOP.matches(c)

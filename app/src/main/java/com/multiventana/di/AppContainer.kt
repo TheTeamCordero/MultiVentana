@@ -59,6 +59,13 @@ class AppContainer(private val ctx: Context) {
     val inspector: DeviceInspector by lazy { ShellDeviceInspector(guarded) }
     val iconLoader by lazy { IconLoader(ctx.packageManager, ctx.resources.displayMetrics.density) }
 
+    /** Concede la superposición a esta app (imprescindible en Android Go). Bloqueante. */
+    fun grantOverlay() {
+        if (access.state() != com.multiventana.domain.port.AccessState.READY) access.connect().getOrThrow()
+        val r = guarded.exec("cmd appops set com.multiventana SYSTEM_ALERT_WINDOW allow")
+        check(r.ok) { r.err.ifBlank { r.out } }
+    }
+
     private val layouts by lazy { LayoutFactory() }
     val launchLayout by lazy { LaunchLayout(windows, screen, layouts, prefs) }
     val launchApp by lazy { LaunchApp(windows, screen, layouts, prefs) }

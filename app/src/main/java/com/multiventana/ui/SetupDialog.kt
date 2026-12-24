@@ -139,9 +139,7 @@ class SetupDialog(private val activity: Activity, private val c: AppContainer) {
         if (Build.VERSION.SDK_INT >= 33) activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
-    private fun openOverlay() {
-        activity.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${activity.packageName}")))
-    }
+    private fun openOverlay() = activity.requestOverlay()
 
     private fun startPairing() {
         if (!notificationsOk()) {
