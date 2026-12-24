@@ -18,8 +18,8 @@ class AdbWindowController(private val shell: ShellExecutor) : WindowController {
         val before = listTasks().map { it.id }.toSet()
         shell.exec(start(app.component, MODE_FREEFORM, launcher = true)).orThrow()
         if (bounds != null) {
-            val id = awaitTask(app.packageName, before) ?: throw AppError.Shell("task_not_found")
-            resize(id, bounds)
+            // La app ya se abrió: si no se puede ajustar el tamaño (pasa en Go) no es un fallo.
+            runCatching { awaitTask(app.packageName, before)?.let { resize(it, bounds) } }
         }
     }
 

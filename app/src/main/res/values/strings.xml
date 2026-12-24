@@ -37,7 +37,7 @@
     <string name="diag_result">%1$s · Android %2$s\n\n%3$s</string>
     <string name="verdict_ok">Tu sistema admite multiventana. Si algo no se mueve, activa «Ventanas libres» en Ajustes y reinicia.</string>
     <string name="verdict_freeform">Multiventana disponible, pero las ventanas libres están apagadas. Actívalas en Ajustes y reinicia.</string>
-    <string name="verdict_low_ram">Este equipo está marcado como de memoria baja (edición Go) y Android desactiva ahí el multiventana por completo. Las opciones de desarrollador no lo reactivan y esta app tampoco puede sin acceso root.</string>
+    <string name="verdict_low_ram">Equipo Android Go: las ventanas libres pueden funcionar de forma parcial. Activa las opciones de desarrollador en Ajustes y reinicia.</string>
     <string name="verdict_blocked">El sistema declara que no admite multiventana. Esta app no puede cambiarlo sin acceso root.</string>
     <string name="verdict_unknown">No pude determinarlo. Comprueba que el acceso esté conectado y vuelve a probar.</string>
 

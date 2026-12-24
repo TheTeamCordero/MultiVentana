@@ -39,8 +39,9 @@ import com.multiventana.ui.kit.IconLoader
 /** Inyección de dependencias manual: cero librerías, todo perezoso (arranque rápido). */
 class AppContainer(private val ctx: Context) {
     private val adb by lazy { AdbBackend(ctx) }
+    private val server by lazy { com.multiventana.data.ServerShell(ctx, adb) }
     private val root by lazy { RootBackend() }
-    private val backend by lazy { RoutedAccess(adb to adb, root to root, prefs) }
+    private val backend by lazy { RoutedAccess(server to server, root to root, prefs) }
 
     // Todo comando de las funciones pasa antes por la lista permitida.
     private val guarded: ShellExecutor by lazy { GuardedShell(backend) }

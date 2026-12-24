@@ -383,9 +383,7 @@ class FloatingToolbarService : Service() {
         val time = android.os.SystemClock.elapsedRealtime()
         if (lastLaunch.first == app.packageName && time - lastLaunch.second < 3_000) return
         lastLaunch = app.packageName to time
-        val lowRam = getSystemService(android.app.ActivityManager::class.java).isLowRamDevice
-        val intent = if (lowRam) packageManager.getLaunchIntentForPackage(app.packageName) else null
-        if (intent != null) startActivity(intent) else background { container.launchApp(app).getOrThrow() }
+        background { container.launchApp(app).getOrThrow() }
     }
 
     private fun bringToFront(app: AppInfo) = background { container.windows.bringToFront(app).getOrThrow() }
