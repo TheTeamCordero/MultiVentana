@@ -14,12 +14,19 @@ object DeviceReportParser {
             .map { it.trim() }
             .filter { '=' in it }
             .associate { it.substringBefore('=') to it.substringAfter('=') }
+        val lowRam = kv["lowram"] == "true"
+        // Android 15 / HyperOS no imprimen las marcas mSupports*: se deduce de los ajustes y funciones.
+        val hasSettings = "enable_freeform_support" in kv
+        val freeformOn = kv["enable_freeform_support"] == "1" ||
+            "android.software.freeform_window_management" in text
         return DeviceReport(
             model = kv["model"].orEmpty().ifBlank { "?" },
             android = kv["android"].orEmpty().ifBlank { "?" },
-            lowRam = kv["lowram"] == "true",
-            multiWindow = kv["mSupportsMultiWindow"]?.toBooleanStrictOrNull(),
-            freeform = kv["mSupportsFreeformWindowManagement"]?.toBooleanStrictOrNull(),
+            lowRam = lowRam,
+            multiWindow = kv["mSupportsMultiWindow"]?.toBooleanStrictOrNull()
+                ?: if (hasSettings && !lowRam) true else null,
+            freeform = kv["mSupportsFreeformWindowManagement"]?.toBooleanStrictOrNull()
+                ?: if (hasSettings) freeformOn else null,
         )
     }
 }
@@ -51,7 +58,7 @@ class ShellDeviceInspector(private val shell: ShellExecutor) : DeviceInspector {
             "echo -- sistema",
             "dumpsys activity | grep -E 'mSupports(MultiWindow|FreeformWindowManagement|SplitScreenMultiWindow|PictureInPicture|MultiDisplay)='",
             "echo -- recientes",
-            "dumpsys activity recents | grep -E 'Recent #' | head -n 3",
+            "dumpsys activity recents | grep -c 'Recent #'",
             "echo -- root",
             "ls /system/bin/su /system/xbin/su /sbin/su /debug_ramdisk/su 2>/dev/null",
         ).joinToString("; ")
