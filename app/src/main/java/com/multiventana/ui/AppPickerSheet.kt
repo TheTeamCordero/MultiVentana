@@ -131,7 +131,7 @@ class AppPickerSheet(
 
     private fun onPick(app: AppInfo) {
         if (mode == Mode.FAVORITES) {
-            if (selected.remove(app.component) == null) selected[app.component] = app
+            if (selected.remove(app.component) == null && selected.size < com.multiventana.domain.usecase.StripBuilder.MAX_FAVORITES) selected[app.component] = app
             adapter.notifyDataSetChanged()
             return
         }

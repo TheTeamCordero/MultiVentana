@@ -104,17 +104,17 @@ class ListRunningApps(private val windows: WindowController) {
 data class StripContent(val recents: List<AppInfo>, val favorites: List<AppInfo>)
 
 object StripBuilder {
-    const val SLOTS = 6
-    const val MAX_FAVORITES = 3
+    const val MAX_RECENTS = 3
+    const val MAX_FAVORITES = 16
 
-    /** Hasta 3 favoritas; el resto de huecos se rellena con las apps usadas hace poco (sin repetir). */
+    /** Hasta 16 favoritas y 3 recientes (sin repetir). */
     fun build(favorites: List<AppInfo>, candidates: List<AppInfo>): StripContent {
         val favs = favorites.take(MAX_FAVORITES)
         val taken = favs.map { it.packageName }.toSet()
         val recents = candidates
             .filter { it.packageName !in taken }
             .distinctBy { it.packageName }
-            .take(SLOTS - favs.size)
+            .take(MAX_RECENTS)
         return StripContent(recents, favs)
     }
 }

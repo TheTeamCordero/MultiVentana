@@ -60,6 +60,8 @@ class FloatingToolbarService : Service() {
     private val handler = Handler(Looper.getMainLooper())
 
     private var mode = Mode.COLLAPSED
+    private var editing = false
+    private var lastLaunch = "" to 0L
     private var panelWidth = 0
     private var restoreY = 0
     private var attached = false
@@ -131,6 +133,7 @@ class FloatingToolbarService : Service() {
             { onEditFavorites() },
             { hasFocus -> onSearchFocus(hasFocus) },
         )
+        sidebar.onRemove = { toggleFavorite(it) }
         row = KeyRow(this, { onBack() }, { onOutside() })
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.TOP
@@ -220,6 +223,7 @@ class FloatingToolbarService : Service() {
     private fun setMode(next: Mode) {
         if (next == mode) return
         val previous = mode
+        if (next != Mode.PANEL && editing) showEditing(false)
         if (previous == Mode.PANEL) leavePanel()
         if (next != Mode.COLLAPSED) snapAnimator?.cancel()
         mode = next
@@ -344,17 +348,41 @@ class FloatingToolbarService : Service() {
     }
 
     private fun onPanelApp(app: AppInfo) {
+        if (editing) return toggleFavorite(app)
         setMode(Mode.COLLAPSED)
         if (app.packageName in runningNow) bringToFront(app) else launch(app)
     }
 
-    private fun onEditFavorites() {
-        setMode(Mode.COLLAPSED)
-        PickerActivity.open(this, true)
+    private fun onEditFavorites() = showEditing(!editing)
+
+    private fun showEditing(on: Boolean) {
+        editing = on
+        sidebar.setEditing(on)
+        panel.setEditing(on, container.favorites.all().map { it.packageName }.toSet())
+    }
+
+    /** Cada toque se guarda al instante. */
+    private fun toggleFavorite(app: AppInfo) {
+        val now = container.favorites.all()
+        val next = when {
+            now.any { it.packageName == app.packageName } -> now.filter { it.packageName != app.packageName }
+            now.size < StripBuilder.MAX_FAVORITES -> now + app
+            else -> {
+                Toast.makeText(this, "Máximo ${StripBuilder.MAX_FAVORITES} favoritas", Toast.LENGTH_SHORT).show()
+                return
+            }
+        }
+        container.favorites.save(next)
+        updateStrip()
+        showEditing(true)
     }
 
     private fun launch(app: AppInfo) {
         // Android Go no tiene ventanas libres: la burbuja sirve como cambiador rápido de apps.
+        // Toques repetidos mientras el teléfono está ocupado no abren la app varias veces.
+        val time = android.os.SystemClock.elapsedRealtime()
+        if (lastLaunch.first == app.packageName && time - lastLaunch.second < 3_000) return
+        lastLaunch = app.packageName to time
         val lowRam = getSystemService(android.app.ActivityManager::class.java).isLowRamDevice
         val intent = if (lowRam) packageManager.getLaunchIntentForPackage(app.packageName) else null
         if (intent != null) startActivity(intent) else background { container.launchApp(app).getOrThrow() }
@@ -363,7 +391,8 @@ class FloatingToolbarService : Service() {
     private fun bringToFront(app: AppInfo) = background { container.windows.bringToFront(app).getOrThrow() }
 
     private fun background(work: () -> Unit) {
-        container.runner.run(work) { result ->
+        val asked = android.os.SystemClock.elapsedRealtime()
+        container.runner.run({ if (android.os.SystemClock.elapsedRealtime() - asked < 6_000) work() }) { result ->
             result.onFailure { Toast.makeText(this, it.toMessage(this), Toast.LENGTH_SHORT).show() }
         }
     }

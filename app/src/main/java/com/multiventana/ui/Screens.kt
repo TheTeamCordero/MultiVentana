@@ -471,7 +471,7 @@ class SettingsScreen(private val activity: Activity, private val c: AppContainer
         val ready = c.access.state() == AccessState.READY
         switches.values.forEach { it.enabledLook(ready) }
         if (!ready) return
-        c.runner.run({ SystemFlag.values().associateWith { c.unlocker.read(it) } }) { r ->
+        c.runner.run({ SystemFlag.values().associateWith { c.unlocker.readRaw(it).getOrThrow() == "1" } }) { r ->
             r.getOrNull()?.forEach { (flag, on) -> bind(flag, on) }
         }
     }

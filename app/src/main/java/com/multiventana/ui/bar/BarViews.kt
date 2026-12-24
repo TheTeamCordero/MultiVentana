@@ -45,6 +45,24 @@ internal fun Context.barButton(res: Int, tint: Int, onClick: () -> Unit): ImageV
         setOnClickListener { onClick() }
     }
 
+private const val BLUE = 0xFF3B82F6.toInt()
+private const val RED = 0xFFF43F2E.toInt()
+private const val GREY = 0xFF8A8F98.toInt()
+
+/** Icono con un círculo «+» o «−» en la esquina (sin círculo si [badge] está oculto). */
+private fun badged(ctx: Context, icon: ImageView, size: Int, badge: android.widget.TextView) =
+    android.widget.FrameLayout(ctx).apply {
+        addView(icon, android.widget.FrameLayout.LayoutParams(ctx.dp(size), ctx.dp(size), Gravity.CENTER))
+        addView(badge, android.widget.FrameLayout.LayoutParams(ctx.dp(18), ctx.dp(18), Gravity.TOP or Gravity.END))
+    }
+
+private fun android.widget.TextView.mark(sign: String, color: Int) {
+    text = sign
+    gravity = Gravity.CENTER
+    includeFontPadding = false
+    background = shape(color, dp(9).toFloat())
+}
+
 /**
  * Tira larga de apps (esquema 2): asa arriba, recientes, línea, favoritas y, abajo,
  * el botón que abre y cierra el rectángulo de todas las apps.
@@ -61,6 +79,8 @@ internal class SideBarView(
 
     private var content = StripContent(emptyList(), emptyList())
     private var running: Set<String> = emptySet()
+    private var editing = false
+    var onRemove: (AppInfo) -> Unit = {}
     private val list = LinearLayout(ctx)
     private val toggle: ImageView
 
@@ -99,6 +119,12 @@ internal class SideBarView(
         rebuild()
     }
 
+    fun setEditing(on: Boolean) {
+        if (on == editing) return
+        editing = on
+        rebuild()
+    }
+
     /** Cuadrícula cuando el rectángulo está cerrado; flecha hacia el borde cuando está abierto. */
     fun setPanelOpen(open: Boolean, edgeOnRight: Boolean) {
         val res = when {
@@ -111,6 +137,22 @@ internal class SideBarView(
 
     private fun rebuild() {
         list.removeAllViews()
+        if (editing) {
+            content.favorites.forEach { app ->
+                val image = ImageView(context)
+                icons.load(app, image)
+                val badge = context.label("", 14f, Palette.TEXT, true).apply { mark("−", RED) }
+                val tile = badged(context, image, 38, badge)
+                tile.setOnClickListener { onRemove(app) }
+                list.addView(tile, LayoutParams(dp(TILE_DP), dp(TILE_DP)))
+            }
+            repeat(com.multiventana.domain.usecase.StripBuilder.MAX_FAVORITES - content.favorites.size) {
+                val empty = View(context)
+                empty.background = InsetDrawable(shape(Palette.CARD, dp(12).toFloat()), dp(5))
+                list.addView(empty, LayoutParams(dp(TILE_DP), dp(TILE_DP)))
+            }
+            return
+        }
         content.recents.forEach { list.addView(appButton(it)) }
         if (content.recents.isNotEmpty() && content.favorites.isNotEmpty()) list.addView(divider())
         content.favorites.forEach { list.addView(appButton(it)) }
@@ -155,6 +197,9 @@ internal class AppsPanelView(
 ) : LinearLayout(ctx) {
 
     private var all: List<AppInfo> = emptyList()
+    private var editing = false
+    private var favorites: Set<String> = emptySet()
+    private lateinit var editButton: ImageView
     private val gridAdapter = GridAdapter()
     private val search = EditText(ctx)
     private val grid = GridView(ctx)
@@ -186,7 +231,8 @@ internal class AppsPanelView(
         top.orientation = LinearLayout.HORIZONTAL
         top.gravity = Gravity.CENTER_VERTICAL
         top.addView(search, LinearLayout.LayoutParams(0, dp(40), 1f))
-        top.addView(ctx.barButton(R.drawable.ic_add, Palette.ACCENT) { onEditFavorites() }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        editButton = ctx.barButton(R.drawable.ic_add, Palette.ACCENT) { onEditFavorites() }
+        top.addView(editButton, LinearLayout.LayoutParams(dp(40), dp(40)))
         addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val title = ctx.label(ctx.getString(R.string.apps_available), 14f, Palette.TEXT, true)
@@ -213,6 +259,13 @@ internal class AppsPanelView(
     fun setApps(apps: List<AppInfo>) {
         all = apps
         applyFilter(search.text.toString())
+    }
+
+    fun setEditing(on: Boolean, chosen: Set<String>) {
+        editing = on
+        favorites = chosen
+        editButton.setImageResource(if (on) R.drawable.ic_check else R.drawable.ic_add)
+        gridAdapter.notifyDataSetChanged()
     }
 
     /** Mientras se escribe en el buscador, tocar el teclado no debe cerrar el panel. */
@@ -253,6 +306,7 @@ internal class AppsPanelView(
         private val iconView = ImageView(ctx)
         private val name = ctx.label("", 10f, Palette.DIM)
         private var current: AppInfo? = null
+        private val badge = ctx.label("", 14f, Palette.TEXT, true)
 
         init {
             orientation = VERTICAL
@@ -260,7 +314,7 @@ internal class AppsPanelView(
             setPadding(dp(2), dp(6), dp(2), dp(4))
             pressable(0, 12, 0)
             setOnClickListener { current?.let(onApp) }
-            addView(iconView, LinearLayout.LayoutParams(dp(40), dp(40)))
+            addView(badged(ctx, iconView, 40, badge), LinearLayout.LayoutParams(dp(52), dp(46)))
             name.maxLines = 1
             name.ellipsize = TextUtils.TruncateAt.END
             name.gravity = Gravity.CENTER
@@ -271,6 +325,12 @@ internal class AppsPanelView(
             current = app
             icons.load(app, iconView)
             name.text = app.label
+            badge.visibility = if (editing) View.VISIBLE else View.GONE
+            when {
+                app.packageName in favorites -> badge.mark("−", RED)
+                favorites.size >= com.multiventana.domain.usecase.StripBuilder.MAX_FAVORITES -> badge.mark("+", GREY)
+                else -> badge.mark("+", BLUE)
+            }
         }
     }
 

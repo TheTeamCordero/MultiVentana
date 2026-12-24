@@ -327,19 +327,19 @@ class StripBuilderTest {
 
     @Test fun withoutFavoritesAllSixSlotsAreRecents() {
         val c = StripBuilder.build(emptyList(), apps("a", "b", "c", "d", "e", "f", "g"))
-        assertEquals(listOf("a", "b", "c", "d", "e", "f"), c.recents.map { it.packageName })
+        assertEquals(listOf("a", "b", "c"), c.recents.map { it.packageName })
         assertEquals(0, c.favorites.size)
     }
 
     @Test fun threeFavoritesAndThreeRecents() {
         val c = StripBuilder.build(apps("x", "y", "z", "w"), apps("a", "b", "c", "d", "e"))
-        assertEquals(listOf("x", "y", "z"), c.favorites.map { it.packageName })
+        assertEquals(listOf("x", "y", "z", "w"), c.favorites.map { it.packageName })
         assertEquals(listOf("a", "b", "c"), c.recents.map { it.packageName })
     }
 
     @Test fun oneFavoriteLeavesFiveRecentsWithoutDuplicates() {
         val c = StripBuilder.build(apps("a"), apps("a", "b", "c", "d", "e", "f", "g"))
-        assertEquals(listOf("b", "c", "d", "e", "f"), c.recents.map { it.packageName })
+        assertEquals(listOf("b", "c", "d"), c.recents.map { it.packageName })
     }
 }
 

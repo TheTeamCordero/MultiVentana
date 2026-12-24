@@ -104,13 +104,13 @@ class AdbBackend(private val ctx: Context) : ShellExecutor, PrivilegedAccess, De
 
     // ── Conexión ─────────────────────────────────────────────────────────
 
-    override fun connect(): Result<Unit> = connectWith(null)
+    override fun connect(): Result<Unit> = connectWith(null, true)
 
-    override fun connectToPort(port: Int): Result<Unit> = connectWith(port)
+    override fun connectToPort(port: Int): Result<Unit> = connectWith(port, false)
 
-    private fun connectWith(manualPort: Int?): Result<Unit> = synchronized(connectLock) {
+    private fun connectWith(manualPort: Int?, fullScan: Boolean): Result<Unit> = synchronized(connectLock) {
         val result = runCatching {
-            if (session?.isConnected != true) connectNow(manualPort)
+            if (session?.isConnected != true) connectNow(manualPort, fullScan)
         }
         lastErr = result.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
         lastFailAt = if (result.isFailure) SystemClock.elapsedRealtime() else 0L
@@ -122,7 +122,7 @@ class AdbBackend(private val ctx: Context) : ShellExecutor, PrivilegedAccess, De
      * Prueba, de la vía más rápida a la más lenta: puerto escrito a mano, último puerto que funcionó,
      * mDNS, propiedad del sistema, puertos en escucha y escaneo local.
      */
-    private fun connectNow(manualPort: Int?) {
+    private fun connectNow(manualPort: Int?, fullScan: Boolean) {
         val tried = HashSet<Int>()
         var last: Throwable? = null
 
@@ -162,6 +162,8 @@ class AdbBackend(private val ctx: Context) : ShellExecutor, PrivilegedAccess, De
         val hinted = listOfNotNull(finder.tlsPortFromProperty()) + finder.listeningPorts()
         for (port in hinted) if (attempt(port, localHosts, CONNECT_TIMEOUT_S)) return
 
+        if (!fullScan) throw AdbFailure("Sin conexión. Toca «Conectar» (${describe(last)}).")
+
         val onLoopback = finder.scanOpenPorts(LOOPBACK, SCAN_BUDGET_MS).filter { it !in tried }
         for (port in onLoopback.take(MAX_SCAN_CANDIDATES)) if (attempt(port, listOf(LOOPBACK), SCAN_ATTEMPT_S)) return
 
@@ -195,11 +197,12 @@ class AdbBackend(private val ctx: Context) : ShellExecutor, PrivilegedAccess, De
         // Un solo comando a la vez: varios canales simultáneos sobre la misma conexión se pisan.
         synchronized(execLock) {
             var failure: Throwable? = null
-            repeat(EXEC_ATTEMPTS) {
+            val readOnly = command.startsWith("dumpsys ") || command.startsWith("settings get ")
+            repeat(if (readOnly) EXEC_ATTEMPTS else 1) {
                 if (session?.isConnected != true) {
                     // Sin conexión no se insiste en cada comando: se espera un poco entre intentos.
                     val recentlyFailed = lastFailAt != 0L && SystemClock.elapsedRealtime() - lastFailAt < RETRY_BACKOFF_MS
-                    if (recentlyFailed || connect().isFailure) return ShellResult.noAccess()
+                    if (recentlyFailed || connectWith(null, false).isFailure) return ShellResult.noAccess()
                 }
                 try {
                     val r = runShell(command)
@@ -299,7 +302,16 @@ class AdbBackend(private val ctx: Context) : ShellExecutor, PrivilegedAccess, De
         }
     }
 
-    private fun notifyChange() = listeners.forEach { it() }
+    @Volatile
+    private var notified: AccessState? = null
+
+    /** Solo avisa si el estado cambió: avisar siempre creaba un bucle de refresco y comandos. */
+    private fun notifyChange() {
+        val now = state()
+        if (now == notified) return
+        notified = now
+        listeners.forEach { it() }
+    }
 
     /** Gestor de conexión de libadb con nuestras claves. */
     private class Session(keys: Pair<PrivateKey, Certificate>) : AbsAdbConnectionManager() {
@@ -321,7 +333,7 @@ class AdbBackend(private val ctx: Context) : ShellExecutor, PrivilegedAccess, De
         const val KEY_LAST_PORT = "last_port"
         const val RC_MARK = "__MV_RC="
         const val PAIR_SCAN_MS = 8_000L
-        const val MDNS_SCAN_MS = 3_500L
+        const val MDNS_SCAN_MS = 8_000L
         const val CONNECT_TIMEOUT_S = 8L
         const val QUICK_TIMEOUT_S = 4L
         const val SCAN_ATTEMPT_S = 5L
