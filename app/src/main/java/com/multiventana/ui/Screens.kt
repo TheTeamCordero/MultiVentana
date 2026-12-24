@@ -88,14 +88,6 @@ class HomeScreen(private val activity: Activity, private val c: AppContainer) : 
         col.add(a.label(a.getString(R.string.app_name), 26f, Palette.TEXT, true))
         col.add(a.label(a.getString(R.string.home_tagline), 14f, Palette.DIM), t = 4, b = 20)
 
-        if (a.isLowRam()) {
-            col.add(a.button("Modo Go: ventanas que sí funcionan en este teléfono", true) {
-                a.startActivity(Intent(a, GoActivity::class.java))
-            }, b = 12)
-        }
-
-        col.add(a.button("Modo launcher", false) { enableLauncher(a) }, b = 12)
-
         // Estado del acceso
         val status = a.card()
         val top = a.row()

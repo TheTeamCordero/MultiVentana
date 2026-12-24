@@ -45,8 +45,8 @@ internal fun Context.barButton(res: Int, tint: Int, onClick: () -> Unit): ImageV
         setOnClickListener { onClick() }
     }
 
-private const val BLUE = 0xFFFFFFFF.toInt()
-private const val RED = 0xFFD0D0D0.toInt()
+private const val GREEN = 0xFF16A34A.toInt()
+private const val RED = 0xFFE53935.toInt()
 private const val GREY = 0xFF666666.toInt()
 
 /** Icono con un círculo «+» o «−» en la esquina (sin círculo si [badge] está oculto). */
@@ -58,7 +58,7 @@ private fun badged(ctx: Context, icon: ImageView, size: Int, badge: android.widg
 
 private fun android.widget.TextView.mark(sign: String, color: Int) {
     text = sign
-    setTextColor(Palette.BG)
+    setTextColor(Palette.TEXT)
     gravity = Gravity.CENTER
     includeFontPadding = false
     background = shape(color, dp(9).toFloat())
@@ -337,7 +337,7 @@ internal class AppsPanelView(
             when {
                 app.packageName in favorites -> badge.mark("−", RED)
                 favorites.size >= com.multiventana.domain.usecase.StripBuilder.MAX_FAVORITES -> badge.mark("+", GREY)
-                else -> badge.mark("+", BLUE)
+                else -> badge.mark("+", GREEN)
             }
         }
     }

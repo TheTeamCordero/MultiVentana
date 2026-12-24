@@ -32,7 +32,6 @@ import com.multiventana.di.AppContainer
 import com.multiventana.domain.model.AppInfo
 import com.multiventana.domain.port.AccessState
 import com.multiventana.domain.usecase.StripBuilder
-import com.multiventana.ui.PickerActivity
 import com.multiventana.ui.bar.AppsPanelView
 import com.multiventana.ui.bar.SideBarView
 import com.multiventana.ui.kit.dp
@@ -106,6 +105,7 @@ class FloatingToolbarService : Service() {
         running = false
         handler.removeCallbacksAndMessages(null)
         snapAnimator?.cancel()
+        if (attached) closeMenu()
         if (attached) runCatching { wm.removeView(row) }
         attached = false
         super.onDestroy()

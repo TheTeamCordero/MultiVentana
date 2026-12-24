@@ -19,7 +19,6 @@
     <string name="type_grid_desc">Hasta 4 apps corriendo juntas</string>
     <string name="toolbar_title">Barra flotante</string>
     <string name="toolbar_desc">Burbuja que abre una barra lateral con tus apps abiertas, favoritas y todas las demás</string>
-    <string name="overlay_permission">Activa «Mostrar sobre otras apps» para MultiVentana y vuelve a intentarlo</string>
 
     <!-- Estado de acceso -->
     <string name="status_ready">Conectado</string>
@@ -141,11 +140,9 @@
     <string name="pair_ok_idle">Vinculado ✓ pero sin conexión todavía: %1$s. Vuelve a MultiVentana y toca «Conectar».</string>
     <string name="connect_fail_fmt">No se pudo conectar: %1$s</string>
     <string name="diag_last_crash">La app se cerró inesperadamente la última vez. Toca «Copiar informe» y envíamelo:</string>
-    <string name="pair_fail">No se pudo vincular. Deja abierta la pantalla del código y vuelve a intentarlo.</string>
     <string name="pair_need_notif">Primero permite las notificaciones (paso 1).</string>
     <string name="dev_options_hint">Activa las Opciones de desarrollador: Ajustes → Acerca del teléfono → toca 7 veces «Número de compilación».</string>
     <string name="connect_ok">Conectado</string>
-    <string name="connect_fail">No se pudo conectar. Activa el Wi-Fi y la depuración inalámbrica.</string>
     <string name="home_favs_title">Favoritas</string>
     <string name="home_favs_empty">Elige tus apps una sola vez y ábrelas con un toque, también desde el círculo flotante.</string>
     <string name="action_edit_favs">Editar favoritas</string>

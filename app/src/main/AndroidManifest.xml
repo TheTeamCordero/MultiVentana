@@ -45,36 +45,6 @@
             </intent-filter>
         </activity>
 
-        <activity
-            android:name=".ui.PickerActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:taskAffinity=""
-            android:theme="@style/Transparent" />
-
-        <activity
-            android:name=".ui.LauncherActivity"
-            android:enabled="false"
-            android:exported="true"
-            android:launchMode="singleTask">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.HOME" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
-
-        <activity android:name=".ui.GoActivity" android:exported="false" />
-
-        <service
-            android:name=".service.FloatingWindowService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Ventanas flotantes de web y notas" />
-        </service>
-
         <service
             android:name=".service.FloatingToolbarService"
             android:exported="false"

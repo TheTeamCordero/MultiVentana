@@ -14,10 +14,22 @@ import kotlin.concurrent.thread
 /** Usa el servidor propio si está vivo; ADB solo sirve para arrancarlo. */
 class ServerShell(private val ctx: Context, private val adb: AdbBackend) : ShellExecutor, PrivilegedAccess {
     private val prefs = ctx.getSharedPreferences("server", Context.MODE_PRIVATE)
-    private val token = prefs.getString("token", null)
-        ?: UUID.randomUUID().toString().also { prefs.edit().putString("token", it).apply() }
-    private val port = prefs.getInt("port", 0).takeIf { it > 0 }
-        ?: (20_000..60_000).random().also { prefs.edit().putInt("port", it).apply() }
+    private val token: String
+    private val port: Int
+
+    init {
+        val apk = ctx.applicationInfo.sourceDir // cambia en cada instalación
+        if (prefs.getString("apk", null) != apk) {
+            prefs.edit()
+                .putString("apk", apk)
+                .putString("token", UUID.randomUUID().toString())
+                .putInt("port", (20_000..60_000).random())
+                .apply()
+        }
+        token = prefs.getString("token", "").orEmpty()
+        port = prefs.getInt("port", 45_321)
+    }
+
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
 
     @Volatile
@@ -43,10 +55,11 @@ class ServerShell(private val ctx: Context, private val adb: AdbBackend) : Shell
     private fun startServer(): Boolean {
         if (ping()) return true
         val apk = ctx.applicationInfo.sourceDir
-        adb.exec(
+        val started = adb.exec(
             "CLASSPATH='$apk' setsid nohup app_process /system/bin " +
                 "${ShellServer::class.java.name} $token $port >/dev/null 2>&1 &",
         )
+        if (!started.ok) return false // sin ADB no tiene sentido esperar
         repeat(20) {
             if (ping()) return true
             Thread.sleep(150)
