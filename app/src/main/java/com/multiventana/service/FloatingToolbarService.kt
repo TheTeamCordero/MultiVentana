@@ -5,6 +5,8 @@ import android.animation.ValueAnimator
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
+import android.widget.ImageView
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
@@ -28,6 +30,7 @@ import com.multiventana.domain.model.AppError
 import com.multiventana.domain.model.AppInfo
 import com.multiventana.domain.model.Bounds
 import com.multiventana.domain.usecase.RecentList
+import com.multiventana.domain.usecase.WindowAction
 import com.multiventana.domain.usecase.WindowCheck
 import com.multiventana.domain.usecase.WindowResult
 import com.multiventana.domain.usecase.StripBuilder
@@ -188,7 +191,7 @@ class FloatingToolbarService : AccessibilityService() {
     private fun buildBubble(): View {
         val pill = View(this)
         pill.background = shape(0xE63B4252.toInt(), dp(10).toFloat(), 0x66FFFFFF, dp(1))
-        pill.setOnTouchListener(DragListener({ true }) { setMode(Mode.BAR) })
+        pill.setOnTouchListener(DragListener({ true }, { showWindowControls() }) { setMode(Mode.BAR) })
         return pill
     }
 
@@ -433,6 +436,71 @@ class FloatingToolbarService : AccessibilityService() {
         menu = box
     }
 
+    // ── Botones de ventana ───────────────────────────────────────────────
+
+    /** La app de la ventana que está más arriba; si el sistema no la da, la última vista. */
+    private fun frontApp(): AppInfo? {
+        val top = windows
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .maxByOrNull { it.layer }
+            ?.root?.packageName?.toString()
+        return catalog?.byPackage?.get(top ?: foreground)
+    }
+
+    /** Barra con pantalla completa, arriba, abajo, flotante y cerrar, sobre la app que está delante. */
+    private fun showWindowControls() {
+        closeMenu()
+        val app = frontApp() ?: return toast(getString(R.string.controls_no_app))
+        val box = LinearLayout(this)
+        box.background = shape(Palette.CARD, dp(28).toFloat(), Palette.STROKE, dp(1))
+        box.setPadding(dp(6), dp(4), dp(6), dp(4))
+        fun button(icon: Int, description: Int, action: WindowAction) {
+            val item = ImageView(this)
+            item.setImageResource(icon)
+            item.imageTintList = android.content.res.ColorStateList.valueOf(Palette.TEXT)
+            item.contentDescription = getString(description)
+            item.setPadding(dp(12), dp(12), dp(12), dp(12))
+            item.setOnClickListener {
+                closeMenu()
+                apply(action, app)
+            }
+            box.addView(item, LinearLayout.LayoutParams(dp(52), dp(48)))
+        }
+        button(R.drawable.ic_fullscreen, R.string.control_full, WindowAction.FULLSCREEN)
+        button(R.drawable.ic_split_top, R.string.control_top, WindowAction.TOP)
+        button(R.drawable.ic_split_bottom, R.string.control_bottom, WindowAction.BOTTOM)
+        button(R.drawable.ic_popup, R.string.control_float, WindowAction.FLOAT)
+        button(R.drawable.ic_close, R.string.control_close, WindowAction.CLOSE)
+        box.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE) closeMenu(); false }
+        val lp = WindowManager.LayoutParams(
+            -2, -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT,
+        )
+        // Centrada arriba: no tapa la mitad inferior ni depende de dónde esté la ventana.
+        lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        lp.y = dp(8)
+        wm.addView(box, lp)
+        menu = box
+    }
+
+    private fun apply(action: WindowAction, app: AppInfo) {
+        if (action == WindowAction.CLOSE) {
+            // Sin privilegios no se puede cerrar otra app: se abren Recientes para deslizarla.
+            performGlobalAction(GLOBAL_ACTION_RECENTS)
+            return toast(getString(R.string.control_close_hint))
+        }
+        val gap = (container.prefs.gapDp * container.screen.density).toInt()
+        val bounds = action.bounds(container.screen.usableBounds(), container.prefs.popupScale, gap)
+        background {
+            if (action == WindowAction.FULLSCREEN) {
+                container.windows.launchFullscreen(app).getOrThrow()
+            } else {
+                container.windows.launchFreeform(app, bounds).getOrThrow()
+            }
+        }
+    }
+
     private fun onPanelApp(app: AppInfo) {
         if (editing) return toggleFavorite(app)
         setMode(Mode.COLLAPSED)
@@ -575,6 +643,7 @@ class FloatingToolbarService : AccessibilityService() {
     /** Distingue toque de arrastre; mueve toda la ventana y recuerda dónde se dejó. */
     private inner class DragListener(
         private val canDrag: () -> Boolean,
+        private val onHold: (() -> Unit)? = null,
         private val onTap: () -> Unit,
     ) : View.OnTouchListener {
         private val slop = ViewConfiguration.get(this@FloatingToolbarService).scaledTouchSlop
@@ -583,6 +652,11 @@ class FloatingToolbarService : AccessibilityService() {
         private var downX = 0f
         private var downY = 0f
         private var moved = false
+        private var held = false
+        private val hold = Runnable {
+            held = true
+            onHold?.invoke()
+        }
 
         override fun onTouch(v: View, e: MotionEvent): Boolean {
             when (e.actionMasked) {
@@ -593,22 +667,31 @@ class FloatingToolbarService : AccessibilityService() {
                     downX = e.rawX
                     downY = e.rawY
                     moved = false
+                    held = false
+                    if (onHold != null) handler.postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - downX
                     val dy = e.rawY - downY
-                    if (!moved && hypot(dx, dy) > slop && canDrag()) moved = true
+                    if (!moved && !held && hypot(dx, dy) > slop && canDrag()) {
+                        moved = true
+                        handler.removeCallbacks(hold)
+                    }
                     if (moved && attached) {
                         params.x = startX + dx.toInt()
                         params.y = startY + dy.toInt()
                         wm.updateViewLayout(row, params)
                     }
                 }
-                MotionEvent.ACTION_UP -> if (moved) {
-                    if (mode == Mode.COLLAPSED) snapToEdge() else savePosition()
-                } else {
-                    onTap()
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(hold)
+                    if (moved) {
+                        if (mode == Mode.COLLAPSED) snapToEdge() else savePosition()
+                    } else if (!held) {
+                        onTap()
+                    }
                 }
+                MotionEvent.ACTION_CANCEL -> handler.removeCallbacks(hold)
             }
             return true
         }

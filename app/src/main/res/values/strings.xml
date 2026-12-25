@@ -18,7 +18,7 @@
     <string name="type_grid_full">Multiventana</string>
     <string name="type_grid_desc">Hasta 4 apps corriendo juntas</string>
     <string name="toolbar_title">Barra flotante</string>
-    <string name="toolbar_desc">Burbuja que abre una barra lateral con tus apps recientes, favoritas y todas las demás</string>
+    <string name="toolbar_desc">Burbuja que abre una barra lateral con tus apps recientes, favoritas y todas las demás. Mantenla pulsada para los botones de ventana</string>
 
     <!-- Estado de acceso -->
     <string name="status_ready">Listo</string>
@@ -102,4 +102,11 @@
     <string name="test_none">No encontré la ventana: puede que no se abriera. Toca «Copiar informe» y envíamelo.</string>
     <string name="err_already">Esa app ya está delante</string>
     <string name="err_split">Este teléfono no permitió dividir la pantalla</string>
+    <string name="controls_no_app">Abre primero una app y mantén pulsada la burbuja</string>
+    <string name="control_full">Pantalla completa</string>
+    <string name="control_top">Mitad de arriba</string>
+    <string name="control_bottom">Mitad de abajo</string>
+    <string name="control_float">Ventana flotante</string>
+    <string name="control_close">Cerrar</string>
+    <string name="control_close_hint">Desliza la app para cerrarla</string>
 </resources>

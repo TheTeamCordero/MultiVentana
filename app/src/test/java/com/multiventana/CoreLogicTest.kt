@@ -16,6 +16,7 @@ import com.multiventana.domain.usecase.LaunchApp
 import com.multiventana.domain.usecase.LaunchLayout
 import com.multiventana.domain.usecase.RecentList
 import com.multiventana.domain.usecase.StripBuilder
+import com.multiventana.domain.usecase.WindowAction
 import com.multiventana.domain.usecase.WindowCheck
 import com.multiventana.domain.usecase.WindowResult
 import org.junit.Assert.assertEquals
@@ -176,4 +177,21 @@ class WindowCheckTest {
     }
 
     @Test fun missingWindow() = assertEquals(WindowResult.NOT_FOUND, WindowCheck.evaluate(null, screen))
+}
+
+class WindowActionTest {
+    private val area = Bounds(0, 100, 1000, 2100)
+
+    @Test fun topAndBottomSplitTheAreaWithoutOverlap() {
+        val top = WindowAction.TOP.bounds(area, 0.6f, 10)!!
+        val bottom = WindowAction.BOTTOM.bounds(area, 0.6f, 10)!!
+        assertEquals(area.top, top.top)
+        assertEquals(area.bottom, bottom.bottom)
+        assertEquals(10, bottom.top - top.bottom)
+    }
+
+    @Test fun fullscreenAndCloseDoNotMoveTheWindow() {
+        assertNull(WindowAction.FULLSCREEN.bounds(area, 0.6f, 10))
+        assertNull(WindowAction.CLOSE.bounds(area, 0.6f, 10))
+    }
 }
