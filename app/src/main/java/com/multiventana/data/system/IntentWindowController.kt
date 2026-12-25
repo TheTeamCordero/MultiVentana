@@ -11,7 +11,7 @@ import com.multiventana.domain.model.Bounds
 import com.multiventana.domain.port.WindowController
 
 /**
- * Abre apps con las ventanas libres de Android usando solo APIs de la app: sin ADB, root ni Shizuku.
+ * Abre apps con las ventanas libres de Android usando solo APIs de la app: sin ADB ni root.
  * Requiere que el usuario tenga activadas las «ventanas libres» en Opciones de desarrollador;
  * si no, el sistema ignora el modo y abre la app a pantalla completa.
  *
