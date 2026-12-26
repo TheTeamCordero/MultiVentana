@@ -103,10 +103,14 @@
     <string name="err_already">Esa app ya está delante</string>
     <string name="err_split">Este teléfono no permitió dividir la pantalla</string>
     <string name="controls_no_app">Abre primero una app y mantén pulsada la burbuja</string>
-    <string name="control_full">Pantalla completa</string>
-    <string name="control_top">Mitad de arriba</string>
-    <string name="control_bottom">Mitad de abajo</string>
-    <string name="control_float">Ventana flotante</string>
-    <string name="control_close">Cerrar</string>
-    <string name="control_close_hint">Desliza la app para cerrarla</string>
+    <string name="control_full">Completa</string>
+    <string name="control_top">Arriba</string>
+    <string name="control_bottom">Abajo</string>
+    <string name="control_float">Flotante</string>
+    <string name="control_handle">Botones de esta ventana</string>
+    <string name="control_smaller">Achicar</string>
+    <string name="control_bigger">Agrandar</string>
+    <string name="control_not_found">No encontré la ventana de esa app</string>
+    <string name="control_refused">Este teléfono no cambió el tamaño de la ventana</string>
+    <string name="control_resize">Arrastra para cambiar el tamaño</string>
 </resources>

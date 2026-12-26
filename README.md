@@ -7,11 +7,11 @@ Abre apps en ventana flotante, pantalla completa o dividida desde una burbuja fl
 
 - Un **servicio de accesibilidad** dibuja la burbuja y abre las apps (no necesita «Mostrar sobre otras apps»).
 - Las ventanas flotantes son las **ventanas libres** de Android, activadas en Opciones de desarrollador.
-- La pantalla dividida usa la acción del sistema de accesibilidad.
+- La pantalla dividida son dos ventanas libres de media pantalla.
 
 ## Botones de ventana
 
-Mantén pulsada la burbuja: pantalla completa, mitad de arriba, mitad de abajo, flotante y cerrar (abre Recientes).
+Sobre la ventana flotante aparecen un tirador arriba (achicar, agrandar, completa, flotante, arriba, abajo) y una esquina abajo a la derecha que se arrastra para cambiar el tamaño. Minimizar y cerrar son los del teléfono.
 
 ## Configuración (una vez)
 

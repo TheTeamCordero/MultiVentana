@@ -33,6 +33,7 @@ import com.multiventana.domain.usecase.RecentList
 import com.multiventana.domain.usecase.WindowAction
 import com.multiventana.domain.usecase.WindowCheck
 import com.multiventana.domain.usecase.WindowResult
+import com.multiventana.domain.usecase.WindowResize
 import com.multiventana.domain.usecase.StripBuilder
 import com.multiventana.ui.bar.AppsPanelView
 import com.multiventana.ui.bar.SideBarView
@@ -92,6 +93,9 @@ class FloatingToolbarService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        // Las ventanas se abren, mueven o cierran: el tirador se recoloca cuando se calman.
+        handler.removeCallbacks(placeHandle)
+        handler.postDelayed(placeHandle, HANDLE_DELAY_MS)
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
         // Solo cuentan las apps de la lista: teclado, avisos y sistema no.
@@ -141,12 +145,14 @@ class FloatingToolbarService : AccessibilityService() {
         buildViews()
         attachOverlay()
         catalog?.let { panel.setApps(it.apps) }
+        handler.post(placeHandle)
     }
 
     fun hideBar() {
         if (!attached) return
         snapAnimator?.cancel()
         closeMenu()
+        removeHandle()
         editing = false
         raised = false
         runCatching { wm.removeView(row) }
@@ -167,7 +173,6 @@ class FloatingToolbarService : AccessibilityService() {
         sidebar = SideBarView(
             this,
             container.iconLoader,
-            (area.height * MAX_BAR_FRACTION).toInt(),
             DragListener({ mode == Mode.BAR }) { onHandleTap() },
             { app, _ -> onBarApp(app) },
             { togglePanel() },
@@ -229,7 +234,7 @@ class FloatingToolbarService : AccessibilityService() {
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
         when (mode) {
             Mode.COLLAPSED -> row.addView(bubble)
-            Mode.BAR -> row.addView(sidebar, LinearLayout.LayoutParams(wrap, wrap))
+            Mode.BAR -> row.addView(sidebar, LinearLayout.LayoutParams(wrap, panelHeight))
             Mode.PANEL -> {
                 val gap = dp(8)
                 val panelParams = LinearLayout.LayoutParams(panelWidth, panelHeight)
@@ -283,6 +288,7 @@ class FloatingToolbarService : AccessibilityService() {
         }
         render()
         if (next == Mode.COLLAPSED) row.post { snapToEdge() }
+        handler.post(placeHandle)
     }
 
     private fun togglePanel() = setMode(if (mode == Mode.PANEL) Mode.BAR else Mode.PANEL)
@@ -438,46 +444,220 @@ class FloatingToolbarService : AccessibilityService() {
 
     // ── Botones de ventana ───────────────────────────────────────────────
 
-    /** La app de la ventana que está más arriba; si el sistema no la da, la última vista. */
+    /** La ventana de app que está más arriba. */
+    private fun topWindow(): AccessibilityWindowInfo? = windows
+        .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        .maxByOrNull { it.layer }
+
+    /** La app de la ventana de arriba; si el sistema no la da, la última vista. */
     private fun frontApp(): AppInfo? {
-        val top = windows
-            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-            .maxByOrNull { it.layer }
-            ?.root?.packageName?.toString()
+        val top = topWindow()?.root?.packageName?.toString()
         return catalog?.byPackage?.get(top ?: foreground)
     }
 
-    /** Barra con pantalla completa, arriba, abajo, flotante y cerrar, sobre la app que está delante. */
+    private val placeHandle = Runnable { updateHandle() }
+    private var windowHandle: android.view.View? = null
+
+    /** Un tirador encima de la ventana flotante que está delante; al tocarlo salen los botones. */
+    private fun updateHandle() {
+        val screen = container.screen.usableBounds()
+        val window = if (attached && mode == Mode.COLLAPSED) topWindow() else null
+        val app = window?.root?.packageName?.toString()?.let { catalog?.byPackage?.get(it) }
+        val bounds = app?.let { windowOf(it.packageName) }
+        if (bounds == null || WindowCheck.evaluate(bounds, screen) != WindowResult.FLOATING) {
+            removeHandle()
+            return
+        }
+        if (!resizing) updateGrip(bounds)
+        val width = dp(HANDLE_WIDTH_DP)
+        val height = dp(HANDLE_HEIGHT_DP)
+        val lp = screenParams(
+            bounds.left + (bounds.width - width) / 2, (bounds.top - height).coerceAtLeast(screen.top), width, height,
+        )
+        val current = windowHandle
+        if (current != null) {
+            val old = current.layoutParams as WindowManager.LayoutParams
+            // Solo si se movió: recolocar sin motivo generaría otro aviso de ventanas y un bucle.
+            if (old.x != lp.x || old.y != lp.y) runCatching { wm.updateViewLayout(current, lp) }
+            return
+        }
+        val view = android.view.View(this)
+        view.background = android.graphics.drawable.InsetDrawable(
+            shape(Palette.TEXT, dp(3).toFloat(), Palette.STROKE, dp(1)), dp(10), dp(9), dp(10), dp(9),
+        )
+        view.contentDescription = getString(R.string.control_handle)
+        view.setOnClickListener { showWindowControls() }
+        wm.addView(view, lp)
+        windowHandle = view
+    }
+
+    private fun removeHandle() {
+        windowHandle?.let { runCatching { wm.removeView(it) } }
+        windowHandle = null
+        removeGrip()
+    }
+
+    /** Ventanita propia en coordenadas de pantalla, las mismas que dan los bordes de las ventanas. */
+    private fun screenParams(x: Int, y: Int, width: Int, height: Int, extraFlags: Int = 0) =
+        WindowManager.LayoutParams(
+            width, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                extraFlags,
+            PixelFormat.TRANSLUCENT,
+        ).also {
+            it.gravity = Gravity.TOP or Gravity.START
+            it.x = x
+            it.y = y
+            // Sin esto Android 11+ desplaza la ventana el alto de la barra de estado.
+            if (android.os.Build.VERSION.SDK_INT >= 30) it.fitInsetsTypes = 0
+        }
+
+    private var grip: android.view.View? = null
+    private var outline: android.view.View? = null
+    private var resizing = false
+
+    /** La esquina para estirar, abajo a la derecha de la ventana. */
+    private fun updateGrip(window: Bounds) {
+        val size = dp(GRIP_DP)
+        val lp = screenParams(window.right - size * 3 / 4, window.bottom - size * 3 / 4, size, size)
+        val current = grip
+        if (current != null) {
+            val old = current.layoutParams as WindowManager.LayoutParams
+            current.tag = window
+            if (old.x != lp.x || old.y != lp.y) runCatching { wm.updateViewLayout(current, lp) }
+            return
+        }
+        val view = ImageView(this)
+        view.setImageResource(R.drawable.ic_resize)
+        view.imageTintList = android.content.res.ColorStateList.valueOf(Palette.TEXT)
+        view.background = shape(Palette.CARD, (size / 2).toFloat(), Palette.TEXT, dp(2))
+        view.setPadding(dp(9), dp(9), dp(9), dp(9))
+        view.contentDescription = getString(R.string.control_resize)
+        view.tag = window
+        view.setOnTouchListener(ResizeListener())
+        wm.addView(view, lp)
+        grip = view
+    }
+
+    private fun removeGrip() {
+        resizing = false
+        removeOutline()
+        grip?.let { runCatching { wm.removeView(it) } }
+        grip = null
+    }
+
+    private fun removeOutline() {
+        outline?.let { runCatching { wm.removeView(it) } }
+        outline = null
+    }
+
+    /** Mientras se arrastra se ve un marco; al soltar la ventana toma ese tamaño. */
+    private inner class ResizeListener : android.view.View.OnTouchListener {
+        private var downX = 0f
+        private var downY = 0f
+        private var start: Bounds? = null
+        private var target: Bounds? = null
+
+        override fun onTouch(v: android.view.View, e: MotionEvent): Boolean {
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX
+                    downY = e.rawY
+                    start = v.tag as? Bounds
+                    target = null
+                    resizing = true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val from = start ?: return true
+                    val next = WindowResize.fromCorner(
+                        from, container.screen.usableBounds(),
+                        (e.rawX - downX).toInt(), (e.rawY - downY).toInt(),
+                    )
+                    target = next
+                    showOutline(next)
+                }
+                MotionEvent.ACTION_UP -> {
+                    resizing = false
+                    removeOutline()
+                    val next = target
+                    val app = frontApp()
+                    if (next != null && app != null) resizeTo(app, next)
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    resizing = false
+                    removeOutline()
+                }
+            }
+            return true
+        }
+    }
+
+    private fun showOutline(bounds: Bounds) {
+        val lp = screenParams(
+            bounds.left, bounds.top, bounds.width, bounds.height,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+        )
+        val current = outline
+        if (current != null) {
+            runCatching { wm.updateViewLayout(current, lp) }
+            return
+        }
+        val view = android.view.View(this)
+        view.background = shape(0x22FFFFFF, dp(14).toFloat(), Palette.TEXT, dp(2))
+        wm.addView(view, lp)
+        outline = view
+    }
+
+    /** Dos filas de botones para la app que está delante. */
     private fun showWindowControls() {
         closeMenu()
         val app = frontApp() ?: return toast(getString(R.string.controls_no_app))
         val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
         box.background = shape(Palette.CARD, dp(28).toFloat(), Palette.STROKE, dp(1))
         box.setPadding(dp(6), dp(4), dp(6), dp(4))
-        fun button(icon: Int, description: Int, action: WindowAction) {
-            val item = ImageView(this)
-            item.setImageResource(icon)
-            item.imageTintList = android.content.res.ColorStateList.valueOf(Palette.TEXT)
-            item.contentDescription = getString(description)
-            item.setPadding(dp(12), dp(12), dp(12), dp(12))
-            item.setOnClickListener {
-                closeMenu()
-                apply(action, app)
+        fun row(vararg buttons: Triple<Int, Int, WindowAction>) {
+            val line = LinearLayout(this)
+            buttons.forEach { (icon, text, action) ->
+                val item = LinearLayout(this)
+                item.orientation = LinearLayout.VERTICAL
+                item.gravity = Gravity.CENTER_HORIZONTAL
+                item.setPadding(0, dp(8), 0, dp(6))
+                val image = ImageView(this)
+                image.setImageResource(icon)
+                image.imageTintList = android.content.res.ColorStateList.valueOf(Palette.TEXT)
+                item.addView(image, LinearLayout.LayoutParams(dp(26), dp(26)))
+                val name = android.widget.TextView(this)
+                name.setText(text)
+                name.textSize = 11f
+                name.setTextColor(Palette.TEXT)
+                name.gravity = Gravity.CENTER
+                item.addView(name)
+                item.setOnClickListener {
+                    closeMenu()
+                    apply(action, app)
+                }
+                line.addView(item, LinearLayout.LayoutParams(dp(78), -2))
             }
-            box.addView(item, LinearLayout.LayoutParams(dp(52), dp(48)))
+            box.addView(line)
         }
-        button(R.drawable.ic_fullscreen, R.string.control_full, WindowAction.FULLSCREEN)
-        button(R.drawable.ic_split_top, R.string.control_top, WindowAction.TOP)
-        button(R.drawable.ic_split_bottom, R.string.control_bottom, WindowAction.BOTTOM)
-        button(R.drawable.ic_popup, R.string.control_float, WindowAction.FLOAT)
-        button(R.drawable.ic_close, R.string.control_close, WindowAction.CLOSE)
+        row(
+            Triple(R.drawable.ic_remove, R.string.control_smaller, WindowAction.SMALLER),
+            Triple(R.drawable.ic_add, R.string.control_bigger, WindowAction.BIGGER),
+            Triple(R.drawable.ic_fullscreen, R.string.control_full, WindowAction.FULLSCREEN),
+        )
+        row(
+            Triple(R.drawable.ic_popup, R.string.control_float, WindowAction.FLOAT),
+            Triple(R.drawable.ic_split_top, R.string.control_top, WindowAction.TOP),
+            Triple(R.drawable.ic_split_bottom, R.string.control_bottom, WindowAction.BOTTOM),
+        )
         box.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE) closeMenu(); false }
         val lp = WindowManager.LayoutParams(
             -2, -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT,
         )
-        // Centrada arriba: no tapa la mitad inferior ni depende de dónde esté la ventana.
+        // Centrada arriba: no depende de dónde esté la ventana.
         lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         lp.y = dp(8)
         wm.addView(box, lp)
@@ -485,19 +665,34 @@ class FloatingToolbarService : AccessibilityService() {
     }
 
     private fun apply(action: WindowAction, app: AppInfo) {
-        if (action == WindowAction.CLOSE) {
-            // Sin privilegios no se puede cerrar otra app: se abren Recientes para deslizarla.
-            performGlobalAction(GLOBAL_ACTION_RECENTS)
-            return toast(getString(R.string.control_close_hint))
+        if (action == WindowAction.FULLSCREEN) {
+            background { container.windows.launchFullscreen(app).getOrThrow() }
+        } else {
+            place(action, app)
         }
+    }
+
+    private fun place(action: WindowAction, app: AppInfo) {
+        val screen = container.screen.usableBounds()
+        val before = windowOf(app.packageName)
         val gap = (container.prefs.gapDp * container.screen.density).toInt()
-        val bounds = action.bounds(container.screen.usableBounds(), container.prefs.popupScale, gap)
-        background {
-            if (action == WindowAction.FULLSCREEN) {
-                container.windows.launchFullscreen(app).getOrThrow()
-            } else {
-                container.windows.launchFreeform(app, bounds).getOrThrow()
-            }
+        val target = when (action) {
+            WindowAction.SMALLER -> before?.let { WindowResize.scale(it, screen, WindowResize.SHRINK) }
+            WindowAction.BIGGER -> before?.let { WindowResize.scale(it, screen, WindowResize.GROW) }
+            else -> action.bounds(screen, container.prefs.popupScale, gap)
+        } ?: return toast(getString(R.string.control_not_found))
+        resizeTo(app, target)
+    }
+
+    private fun resizeTo(app: AppInfo, target: Bounds) {
+        val before = windowOf(app.packageName)
+        background { container.windows.launchFreeform(app, target).getOrThrow() }
+        // Se comprueba midiendo: si la ventana sigue igual, se dice en vez de callarlo.
+        if (before != null && !WindowResize.same(before, target)) {
+            handler.postDelayed({
+                val after = windowOf(app.packageName)
+                if (after != null && WindowResize.same(before, after)) toast(getString(R.string.control_refused))
+            }, TEST_WAIT_MS)
         }
     }
 
@@ -539,20 +734,18 @@ class FloatingToolbarService : AccessibilityService() {
         background { container.launchApp(app).getOrThrow() }
     }
 
-    /**
-     * La app que está delante queda en una mitad y [app] se abre en la otra. El sistema decide si
-     * lo permite; no se reintenta, para que nada se abra solo.
-     */
+    /** La app de delante arriba y [app] abajo, como dos ventanas libres: no depende del fabricante. */
     private fun split(app: AppInfo) {
-        val current = foreground
-        val problem = when (current) {
-            null -> AppError.NoFocus
-            app.packageName -> AppError.AlreadyThere
-            else -> null
+        val current = frontApp() ?: return toast(AppError.NoFocus.toMessage(this))
+        if (current.packageName == app.packageName) return toast(AppError.AlreadyThere.toMessage(this))
+        val screen = container.screen.usableBounds()
+        val gap = (container.prefs.gapDp * container.screen.density).toInt()
+        val scale = container.prefs.popupScale
+        background {
+            container.windows.launchFreeform(current, WindowAction.TOP.bounds(screen, scale, gap)).getOrThrow()
+            Thread.sleep(SPLIT_SETTLE_MS)
+            container.windows.launchFreeform(app, WindowAction.BOTTOM.bounds(screen, scale, gap)).getOrThrow()
         }
-        if (problem != null) return toast(problem.toMessage(this))
-        if (!performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)) return toast(AppError.SplitRefused.toMessage(this))
-        handler.postDelayed({ background { container.windows.launchAdjacent(app).getOrThrow() } }, SPLIT_SETTLE_MS)
     }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
@@ -714,7 +907,11 @@ class FloatingToolbarService : AccessibilityService() {
         private const val BUBBLE_LONG_DP = 58
         private const val BUBBLE_SHORT_DP = 24
         private const val SNAP_MS = 160L
-        private const val SPLIT_SETTLE_MS = 900L
+        private const val SPLIT_SETTLE_MS = 700L
+        private const val HANDLE_DELAY_MS = 350L
+        private const val HANDLE_WIDTH_DP = 76
+        private const val HANDLE_HEIGHT_DP = 24
+        private const val GRIP_DP = 40
         private const val TEST_WAIT_MS = 2_500L
         private const val BASE_FLAGS =
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
@@ -722,6 +919,5 @@ class FloatingToolbarService : AccessibilityService() {
         private const val PANEL_WIDTH_DP = 284
         private const val PANEL_HEIGHT_DP = 470
         private const val MAX_PANEL_FRACTION = 0.62f
-        private const val MAX_BAR_FRACTION = 0.8f
     }
 }

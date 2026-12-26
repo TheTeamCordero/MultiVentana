@@ -7,7 +7,7 @@ import com.multiventana.domain.model.SplitOrientation
 
 /** Botones de ventana para la app que está delante. */
 enum class WindowAction {
-    FULLSCREEN, TOP, BOTTOM, FLOAT, CLOSE;
+    SMALLER, BIGGER, FULLSCREEN, TOP, BOTTOM, FLOAT;
 
     /**
      * Dónde debe quedar la ventana; null si la acción no la recoloca.
@@ -18,7 +18,8 @@ enum class WindowAction {
         TOP -> halves(area, gapPx)[0]
         BOTTOM -> halves(area, gapPx)[1]
         FLOAT -> PopupLayout(popupScale, gapPx).arrange(area, 1)[0]
-        FULLSCREEN, CLOSE -> null
+        // Agrandar y achicar dependen de la ventana actual (WindowResize).
+        SMALLER, BIGGER, FULLSCREEN -> null
     }
 
     private fun halves(area: Bounds, gapPx: Int) = SplitLayout(SplitOrientation.STACKED, 0.5f, gapPx).arrange(area, 2)

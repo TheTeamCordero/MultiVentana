@@ -30,13 +30,6 @@ import com.multiventana.ui.kit.shape
 
 internal const val BAR_BG = 0xF2141922.toInt()
 
-/** ScrollView que nunca supera una altura máxima (la barra no debe salirse de la pantalla). */
-internal class MaxHeightScrollView(ctx: Context, private val maxPx: Int) : ScrollView(ctx) {
-    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-        super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(maxPx, MeasureSpec.AT_MOST))
-    }
-}
-
 /** Botón redondo con icono, común a la barra y al panel. */
 internal fun Context.barButton(res: Int, tint: Int, onClick: () -> Unit): ImageView =
     icon(res, tint).apply {
@@ -72,7 +65,6 @@ private fun android.widget.TextView.mark(sign: String, color: Int) {
 internal class SideBarView(
     ctx: Context,
     private val icons: IconLoader,
-    maxHeightPx: Int,
     handleTouch: View.OnTouchListener,
     private val onApp: (AppInfo, Boolean) -> Unit,
     private val onToggle: () -> Unit,
@@ -100,11 +92,12 @@ internal class SideBarView(
         handle.setOnTouchListener(handleTouch)
         addView(handle, LinearLayout.LayoutParams(dp(40), dp(22)))
 
-        val scroll = MaxHeightScrollView(ctx, (maxHeightPx - dp(96)).coerceAtLeast(dp(120)))
+        // La barra tiene alto fijo: la lista ocupa lo que sobra y el botón queda siempre abajo.
+        val scroll = ScrollView(ctx)
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = OVER_SCROLL_NEVER
         scroll.addView(list, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 0, 1f))
 
         toggle = context.barButton(R.drawable.ic_apps, Palette.TEXT) { onToggle() }
         toggle.pressable(Palette.CARD, 14, Palette.STROKE)

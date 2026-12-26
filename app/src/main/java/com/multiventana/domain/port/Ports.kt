@@ -14,9 +14,6 @@ interface AppRepository {
 interface WindowController {
     fun launchFreeform(app: AppInfo, bounds: Bounds?): Result<Unit>
     fun launchFullscreen(app: AppInfo): Result<Unit> = Result.success(Unit)
-
-    /** Abre junto a la app actual (solo tiene efecto con la pantalla ya dividida). */
-    fun launchAdjacent(app: AppInfo): Result<Unit> = Result.success(Unit)
 }
 
 interface WorkspaceRepository {

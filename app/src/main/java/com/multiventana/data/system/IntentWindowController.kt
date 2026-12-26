@@ -20,29 +20,24 @@ import com.multiventana.domain.port.WindowController
 class IntentWindowController(private val context: () -> Context) : WindowController {
 
     override fun launchFreeform(app: AppInfo, bounds: Bounds?): Result<Unit> = runCatching {
-        start(app, MODE_FREEFORM, bounds, 0)
+        start(app, MODE_FREEFORM, bounds)
     }
 
     override fun launchFullscreen(app: AppInfo): Result<Unit> = runCatching {
-        start(app, MODE_FULLSCREEN, null, 0)
+        start(app, MODE_FULLSCREEN, null)
     }
 
-    override fun launchAdjacent(app: AppInfo): Result<Unit> = runCatching {
-        start(app, null, null, Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
-    }
-
-    private fun start(app: AppInfo, mode: Int?, bounds: Bounds?, extraFlags: Int) {
+    private fun start(app: AppInfo, mode: Int, bounds: Bounds?) {
         val component = ComponentName.unflattenFromString(app.component)
             ?: throw IllegalArgumentException(app.component)
         val intent = Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .setComponent(component)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or extraFlags)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         context().startActivity(intent, options(mode, bounds))
     }
 
-    private fun options(mode: Int?, bounds: Bounds?): Bundle? {
-        if (mode == null) return null
+    private fun options(mode: Int, bounds: Bounds?): Bundle {
         val options = ActivityOptions.makeBasic()
         if (bounds != null) options.launchBounds = Rect(bounds.left, bounds.top, bounds.right, bounds.bottom)
         // El modo de ventana no tiene API pública: se escribe la clave que lee el sistema.

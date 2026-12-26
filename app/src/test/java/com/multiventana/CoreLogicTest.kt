@@ -18,6 +18,7 @@ import com.multiventana.domain.usecase.RecentList
 import com.multiventana.domain.usecase.StripBuilder
 import com.multiventana.domain.usecase.WindowAction
 import com.multiventana.domain.usecase.WindowCheck
+import com.multiventana.domain.usecase.WindowResize
 import com.multiventana.domain.usecase.WindowResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -190,8 +191,32 @@ class WindowActionTest {
         assertEquals(10, bottom.top - top.bottom)
     }
 
-    @Test fun fullscreenAndCloseDoNotMoveTheWindow() {
+    @Test fun fullscreenAndResizeHaveNoFixedBounds() {
         assertNull(WindowAction.FULLSCREEN.bounds(area, 0.6f, 10))
-        assertNull(WindowAction.CLOSE.bounds(area, 0.6f, 10))
+        assertNull(WindowAction.BIGGER.bounds(area, 0.6f, 10))
+    }
+}
+
+class WindowResizeTest {
+    private val area = Bounds(0, 74, 720, 1572)
+    private val window = Bounds(209, 431, 655, 1359)
+
+    @Test fun growAndShrinkStayInside() {
+        val big = WindowResize.scale(window, area, WindowResize.GROW)
+        assertEquals(true, big.width > window.width && big.right <= area.right && big.top >= area.top)
+        val small = WindowResize.scale(window, area, WindowResize.SHRINK)
+        assertEquals(true, small.width < window.width && small.height < window.height)
+    }
+
+    @Test fun cornerDragKeepsTopLeftAndLimits() {
+        val grown = WindowResize.fromCorner(window, area, 5000, 5000)
+        assertEquals(Bounds(window.left, window.top, area.right, area.bottom), grown)
+        val tiny = WindowResize.fromCorner(window, area, -5000, -5000)
+        assertEquals(true, tiny.left == window.left && tiny.width == (area.width * 0.4f).toInt())
+    }
+
+    @Test fun samePositionIsDetected() {
+        assertEquals(true, WindowResize.same(window, window.copy(left = window.left + 3)))
+        assertEquals(false, WindowResize.same(window, WindowResize.scale(window, area, WindowResize.GROW)))
     }
 }
